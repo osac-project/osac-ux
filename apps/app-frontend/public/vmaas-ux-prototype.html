@@ -1321,6 +1321,29 @@
       border-radius: 0;
       box-shadow: none;
     }
+    .provisioning-demo-controls {
+      color: var(--pf-t--color--pink--60, #9e3a74);
+      margin-block-end: var(--pf-t--global--spacer--sm, 8px);
+      text-align: end;
+    }
+    .provisioning-progress .provisioning-demo-controls {
+      margin-inline-start: auto;
+      margin-block-end: 0;
+    }
+    .provisioning-demo-controls select {
+      color: inherit;
+      background-color: var(--pf-t--color--pink--10, #f9e0ec);
+      border: 1px solid var(--pf-t--color--pink--40, #d98ab3);
+      border-radius: var(--pf-t--global--border--radius--small, 4px);
+      margin-inline-start: var(--pf-t--global--spacer--sm, 8px);
+      padding: var(--pf-t--global--spacer--xs, 4px);
+    }
+    .provisioning-progress .pf-v6-c-card__title {
+      padding-block: var(--pf-t--global--spacer--sm, 8px);
+    }
+    .provisioning-progress .pf-v6-c-card__body {
+      padding-block: var(--pf-t--global--spacer--sm, 8px);
+    }
     .vm-operation-alert__actions {
       display: flex;
       justify-content: flex-start;
@@ -17673,6 +17696,67 @@
         </div>`;
     }
 
+    // OSAC-7681: explicit demo data until creation-scoped API progress is available.
+    function provisioningDemoHtml() {
+      const params = new URLSearchParams(location.search);
+      if (!params.has('provisioning')) return '';
+      const scenarios = {
+        allocating: ['Infrastructure in progress', false, false, 'Preparing disks'],
+        configuration: ['Configuration completed first', false, true, 'Waiting for a host'],
+        stopped: ['Provisioning complete — VM powered off', true, true, ''],
+        scheduled: ['Retry scheduled', false, false, 'Retry scheduled'],
+        retrying: ['Retry running', false, false, 'Retrying'],
+        disks: ['Recoverable disk-registration problem', false, false, 'Disk registration encountered a problem'],
+        failed: ['Overall provisioning failure', false, false, ''],
+        unavailable: ['Progress unavailable', false, false, 'Provisioning details unavailable'],
+      };
+      const key = Object.hasOwn(scenarios, params.get('provisioning')) ? params.get('provisioning') : 'allocating';
+      const [, infrastructure, configuration, message] = scenarios[key];
+      const currentStep = key === 'failed' ? 'Provisioning failed' : message || 'Provisioning';
+      const milestone = (name, done, detail) => {
+        const active = !done && detail && detail !== 'Pending' && key !== 'failed' && key !== 'unavailable';
+        const variant = done ? 'success' : active ? (key === 'disks' ? 'warning' : 'info') : 'pending';
+        const description = done ? 'Completed' : detail || 'Pending';
+        const icon = done ? 'fa-check-circle' : active ? 'fa-circle-half-stroke' : 'fa-circle';
+        return `<li class="pf-v6-c-progress-stepper__step pf-m-${variant}" aria-label="${name}: ${description}">
+          <div class="pf-v6-c-progress-stepper__step-connector"><span class="pf-v6-c-progress-stepper__step-icon"><i class="fa-solid ${icon}" aria-hidden="true"></i></span></div>
+          <div class="pf-v6-c-progress-stepper__step-main"><div class="pf-v6-c-progress-stepper__step-title">${name}</div><div class="pf-v6-c-progress-stepper__step-description">${description}</div></div>
+        </li>`;
+      };
+      const controls = `<details class="provisioning-demo-controls"><summary>Provisioning demo scenarios</summary><label for="provisioning-scenario">Demo scenario</label>
+        <select id="provisioning-scenario" aria-label="Provisioning demo scenario">${Object.entries(scenarios).map(([id, scenario]) => `<option value="${id}" ${id === key ? 'selected' : ''}>${scenario[0]}</option>`).join('')}</select>
+        </details>`;
+      if (infrastructure && configuration) return `${controls}<p class="pf-v6-u-mb-md">Provisioning completed</p>`;
+      const explanation = key === 'scheduled'
+        ? 'Resources were temporarily unavailable. Another attempt is scheduled.'
+        : key === 'retrying'
+          ? 'Resources were temporarily unavailable. Another attempt is in progress.'
+          : key === 'disks'
+            ? 'Disk registration can recover. Overall provisioning has not been reported as failed.'
+            : key === 'failed'
+              ? 'VM setup failed.'
+              : '';
+      return `<section class="pf-v6-c-card pf-v6-u-mb-md provisioning-progress" aria-labelledby="provisioning-title">
+        <div class="pf-v6-c-card__title pf-v6-l-flex pf-m-align-items-center"><h3 id="provisioning-title">Provisioning progress</h3><span class="pf-v6-u-font-weight-bold" role="status">${currentStep}</span>${controls}</div>
+        <div class="pf-v6-c-card__body">
+          ${explanation ? `<p class="pf-v6-u-mb-sm" ${key === 'failed' ? 'role="alert"' : ''}>${explanation}</p>` : ''}
+          <ol class="pf-v6-c-progress-stepper pf-m-center" aria-label="Provisioning milestones">
+            ${milestone('Request received', true, '')}
+            ${milestone('Infrastructure allocated', infrastructure, message || 'Provisioning details unavailable')}
+            ${milestone('Initial configuration applied', configuration, key === 'failed' || key === 'unavailable' ? 'Provisioning details unavailable' : 'Pending')}
+          </ol>
+        </div>
+      </section>`;
+    }
+
+    document.addEventListener('change', event => {
+      if (event.target.id !== 'provisioning-scenario') return;
+      const url = new URL(location.href);
+      url.searchParams.set('provisioning', event.target.value);
+      history.replaceState(null, '', url);
+      renderVmDetail();
+    });
+
     function renderVmDetail() {
       closeOverviewRowMenu();
       const root = document.getElementById('vm-detail-root');
@@ -17682,6 +17766,9 @@
       if (!v) {
         root.innerHTML = '<p class="muted">Virtual machine not found.</p>';
         return;
+      }
+      if (new URLSearchParams(location.search).get('provisioning') === 'stopped') {
+        v.status = 'stopped';
       }
       state.vmDetailTab = 'overview';
       const running = v.status === 'running';
@@ -17868,6 +17955,7 @@
       const body = `
         <div class="vm-overview-v2 vm-overview-v2--full-width">
           <div class="vm-overview-v2__main">
+            ${provisioningDemoHtml()}
             ${deletingAlertHtml}
             ${operationAlertsHtml}
             ${provisioningFailureHtml}
