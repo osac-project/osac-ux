@@ -8623,6 +8623,7 @@
     }
 
     const VMS = [
+      { name: 'vm-provisioning-demo', ns: 'yifat', status: 'starting', os: 'RHEL', osFull: 'Red Hat Enterprise Linux 9', imageLabel: 'RHEL 9.4', catalogItem: 'vm-dev-workstation', conditions: [], ip: '', computeResource: 'small', activeComputeId: 'small', externalIpAttached: false },
       {
         name: 'indigo-quokka-89',
         ns: 'project-a',
@@ -17708,16 +17709,18 @@
         retrying: ['Retry running', false, false, 'Retrying'],
         disks: ['Recoverable disk-registration problem', false, false, 'Disk registration encountered a problem'],
         failed: ['Overall provisioning failure', false, false, ''],
+        diskfailed: ['Disk preparation failed', false, false, 'Couldn’t prepare disks'],
         unavailable: ['Progress unavailable', false, false, 'Provisioning details unavailable'],
       };
       const key = Object.hasOwn(scenarios, params.get('provisioning')) ? params.get('provisioning') : 'allocating';
       const [, infrastructure, configuration, message] = scenarios[key];
-      const currentStep = key === 'failed' ? 'Provisioning failed' : message || 'Provisioning';
+      const currentStep = key === 'failed' || key === 'diskfailed' ? 'Provisioning failed' : message || 'Provisioning';
       const milestone = (name, done, detail) => {
-        const active = !done && detail && detail !== 'Pending' && key !== 'failed' && key !== 'unavailable';
-        const variant = done ? 'success' : active ? (key === 'disks' ? 'warning' : 'info') : 'pending';
+        const failed = key === 'diskfailed' && name === 'Infrastructure allocated';
+        const active = !done && detail && detail !== 'Pending' && key !== 'failed' && key !== 'unavailable' && key !== 'diskfailed';
+        const variant = done ? 'success' : failed ? 'danger' : active ? (key === 'disks' ? 'warning' : 'info') : 'pending';
         const description = done ? 'Completed' : detail || 'Pending';
-        const icon = done ? 'fa-check-circle' : active ? 'fa-circle-half-stroke' : 'fa-circle';
+        const icon = done ? 'fa-check-circle' : failed ? 'fa-circle-exclamation' : active ? 'fa-circle-half-stroke' : 'fa-circle';
         return `<li class="pf-v6-c-progress-stepper__step pf-m-${variant}" aria-label="${name}: ${description}">
           <div class="pf-v6-c-progress-stepper__step-connector"><span class="pf-v6-c-progress-stepper__step-icon"><i class="fa-solid ${icon}" aria-hidden="true"></i></span></div>
           <div class="pf-v6-c-progress-stepper__step-main"><div class="pf-v6-c-progress-stepper__step-title">${name}</div><div class="pf-v6-c-progress-stepper__step-description">${description}</div></div>
@@ -17733,6 +17736,8 @@
           ? 'Resources were temporarily unavailable. Another attempt is in progress.'
           : key === 'disks'
             ? 'Disk registration can recover. Overall provisioning has not been reported as failed.'
+            : key === 'diskfailed'
+              ? 'Couldn’t prepare disks. The selected storage tier is unavailable.'
             : key === 'failed'
               ? 'VM setup failed.'
               : '';
@@ -17767,8 +17772,9 @@
         root.innerHTML = '<p class="muted">Virtual machine not found.</p>';
         return;
       }
-      if (new URLSearchParams(location.search).get('provisioning') === 'stopped') {
-        v.status = 'stopped';
+      if (v.name === 'vm-provisioning-demo') {
+        const scenario = new URLSearchParams(location.search).get('provisioning');
+        v.status = scenario === 'stopped' ? 'stopped' : scenario === 'failed' || scenario === 'diskfailed' ? 'failed' : 'starting';
       }
       state.vmDetailTab = 'overview';
       const running = v.status === 'running';
@@ -26984,8 +26990,8 @@
       const viewParam = params.get('view');
       if (createParam === '1' || viewParam === 'create') {
         openWizard('template');
-      } else if (vmParam || viewParam === 'overview') {
-        const vmName = vmParam || 'azure-baboon-27';
+      } else if (vmParam || viewParam === 'overview' || params.has('provisioning')) {
+        const vmName = params.has('provisioning') ? 'vm-provisioning-demo' : vmParam || 'azure-baboon-27';
         const exists = VMS.some(v => v.name === vmName);
         openVmDetail(exists ? vmName : 'azure-baboon-27', 'overview');
       }
