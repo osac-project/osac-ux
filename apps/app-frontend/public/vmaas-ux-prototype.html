@@ -5408,6 +5408,9 @@
     .catalog-card-specs__value .catalog-gov-badge {
       flex: 0 0 auto;
     }
+    .catalog-card-specs__value .catalog-card-instance-value { flex-wrap: nowrap; }
+    .catalog-card-instance-name { min-width: 0; overflow-wrap: anywhere; }
+    .catalog-card-instance-value > .pf-v6-c-label { flex-shrink: 0; }
     .catalog-card-disk-name {
       display: inline-flex;
       align-items: center;
@@ -25228,7 +25231,7 @@
       const diskRaw = String(item.diskImage || 'Not set');
       const diskImage = diskRaw.replace(/</g, '&lt;');
       const diskAccess = catalogItemFieldAccess(item, 'diskImageAccess', 'diskLocked');
-      const computeValueHtml = `<span class="catalog-spec-value-with-badge">${String(compute.instanceTypeName || 'Not set').replace(/</g, '&lt;')}${catalogAccessBadgeHtml(computeAccess, 'Instance type')}</span>`;
+      const computeValueHtml = `<span class="catalog-spec-value-with-badge catalog-card-instance-value"><span class="catalog-card-instance-name">${String(compute.instanceTypeName || 'Not set').replace(/</g, '&lt;')}</span>${catalogAccessBadgeHtml(computeAccess, 'Instance type')}</span>`;
       const diskIcon = catalogDiskImageIconHtml(item.diskImage);
       const diskMatch = findDiskImageByCatalogLabel(item.diskImage);
       const diskLifecycleHtml = diskMatch?.lifecycle === 'Deprecated'
@@ -25706,7 +25709,11 @@
             <i class="fa-solid fa-folder" aria-hidden="true"></i>
             ${String(item.project).replace(/</g, '&lt;')}
           </div>` : '');
-      const publishBadge = showPublishState ? publishLabelHtml(item.publishState) : '';
+      const publishBadge = showPublishState
+        ? `<span class="pf-v6-c-label pf-m-compact ${item.publishState === 'live' ? 'pf-m-green' : 'pf-m-grey'}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">${item.publishState === 'live' ? 'Live' : 'Unpublished'}</span></span></span>` : '';
+      const specs = catalogCardSpecsRowsHtml(item);
+      const compactSpecs = specs.replace(/<span class="catalog-gov-badge( catalog-gov-badge--editable)?"([^>]*)>(Editable|Locked)<\/span>/g,
+        (_, editable, attributes, label) => `<span class="pf-v6-c-label pf-m-compact ${editable ? 'pf-m-purple' : 'pf-m-grey'}"${attributes}><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">${label}</span></span></span>`);
       return `
         <article class="tpl-card tpl-card--catalog" data-catalog-card="${item.id}" tabindex="0" role="link" aria-label="${cardAriaLabel}">
           <div class="tpl-card__body">
@@ -25724,7 +25731,7 @@
             </div>
             <button type="button" class="tpl-card__title-link" data-catalog-open="${item.id}">${title}</button>
             <dl class="catalog-card-specs">
-              ${catalogCardSpecsRowsHtml(item)}
+              ${compactSpecs}
             </dl>
           </div>
           <dl class="catalog-card-rate">
@@ -27004,6 +27011,7 @@
       const createParam = params.get('create');
       const vmParam = params.get('vm');
       const viewParam = params.get('view');
+      if (params.has('catalogBadgePreview')) setView('templates');
       if (createParam === '1' || viewParam === 'create') {
         openWizard('template');
       } else if (vmParam || viewParam === 'overview' || params.has('provisioning')) {
