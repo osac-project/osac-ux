@@ -9239,7 +9239,12 @@
         else if (vmExternalIpStatus(vm) === 'detaching') items.push(`${vmExternalIpRetryRunning(vm) ? 'Retrying detachment of' : 'Detaching'} external IP <strong>${escAttr(vm.externalIp)}</strong>.${vmExternalIpRetryRunning(vm) && Number(vm.externalIpRetryAttempt) > 0 ? ` Retry attempt: ${Number(vm.externalIpRetryAttempt)}.` : ''}${vmExternalIpRetryRunning(vm) && vm.externalIpLastFailureReason ? ` Previous attempt failed: ${escAttr(vm.externalIpLastFailureReason)}` : ''}`);
         const needsAttention = (!!vm.resizeFailure && !vm.resizeProgress && !vmResizeRetryScheduled(vm)) ||
           (vmExternalIpStatus(vm) === 'failed' && !vmExternalIpRetryScheduled(vm));
-        body.innerHTML = `<ul class="pf-v6-c-list">${items.map(item => `<li>${item}</li>`).join('')}</ul>${needsAttention ? `<div class="pf-v6-u-mt-md"><button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-open-failed-vm="${escAttr(vm.name)}">Open VM details</button></div>` : ''}`;
+        const popoverTitle = pop.querySelector('#vm-configuration-popover-title h1');
+        if (popoverTitle) popoverTitle.textContent = vm.restartRequired?.changes?.length && items.length === 1 ? 'Resize pending restart' : 'Configuration changes';
+        const detailsHtml = items.length === 1
+          ? `<p>${items[0]}</p>`
+          : `<ul class="pf-v6-c-list">${items.map(item => `<li>${item}</li>`).join('')}</ul>`;
+        body.innerHTML = `${detailsHtml}${needsAttention ? `<div class="pf-v6-u-mt-md"><button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-open-failed-vm="${escAttr(vm.name)}">Open VM details</button></div>` : ''}`;
         if (vm.restartRequired?.changes?.length && canResizeVmInstanceType(vm)) {
           body.innerHTML += `<div class="pf-v6-u-mt-md"><button type="button" class="pf-v6-c-button pf-m-link" data-scheduled-resize-action="edit" data-vm="${escAttr(vm.name)}">Edit scheduled resize</button><button type="button" class="pf-v6-c-button pf-m-link" data-scheduled-resize-action="cancel" data-vm="${escAttr(vm.name)}">Cancel scheduled resize</button></div>`;
         }
