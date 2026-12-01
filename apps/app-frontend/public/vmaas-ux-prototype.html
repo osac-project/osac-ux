@@ -9493,12 +9493,18 @@
         const retry = vm.resizeFailure.nextRetryAt
           ? ` Another attempt is scheduled for ${escAttr(vm.resizeFailure.nextRetryAt)}.`
           : (vm.resizeFailure.retryPlanned === false ? ' No automatic retry is scheduled.' : '');
-        alerts.push({ title: 'Resize failed', description: `Could not apply instance type <strong>${target}</strong>. ${reason}${retry}`, action: '<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-alert-resize-again>Resize again</button>' });
+        const resizeDescription = vm.resizeFailure.reason === 'The requested instance type is unavailable. The VM is still using its previous resources.'
+          ? `Instance type <strong>${target}</strong> is unavailable. The VM is still using its current resources.`
+          : `Could not apply instance type <strong>${target}</strong>. ${reason}`;
+        alerts.push({ title: 'Resize failed', description: `${resizeDescription}${retry}`, action: '<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-alert-resize-again>Resize again</button>' });
       }
       const ipStatus = vmExternalIpStatus(vm);
       if (ipStatus === 'failed' && !vmExternalIpRetryScheduled(vm)) {
         const target = escAttr(vm.externalIpPending || vm.externalIpAttempted || 'the selected address');
-        const reason = escAttr(vm.externalIpError || `We couldn’t attach external IP ${target} to this VM.`);
+        const rawReason = vm.externalIpError || '';
+        const reason = !rawReason || /^We couldn’t attach external IP .* to this VM\.$/.test(rawReason)
+          ? `Couldn’t attach <strong>${target}</strong> to this VM.`
+          : escAttr(rawReason);
         const retry = vm.externalIpNextRetryAt
           ? ` Another attempt is scheduled for ${escAttr(vm.externalIpNextRetryAt)}.`
           : (vm.externalIpRetryPlanned === false ? ' No automatic retry is scheduled.' : '');
@@ -9507,7 +9513,7 @@
       if (alerts.length === 0) return '';
       const title = alerts.length === 1
         ? alerts[0].title
-        : 'Configuration changes need attention';
+        : 'Configuration changes failed';
       const description = alerts.length === 1
         ? alerts[0].description
         : `<ul class="pf-v6-c-list">${alerts.map(alert => `<li><strong>${alert.title}:</strong> ${alert.description}</li>`).join('')}</ul>`;
@@ -9516,7 +9522,7 @@
       return `
         <div class="pf-v6-c-alert pf-m-inline pf-m-danger vm-restart-required pf-m-expandable ${expanded ? 'pf-m-expanded' : ''}" role="alert">
           <div class="pf-v6-c-alert__toggle">
-            <button class="pf-v6-c-button pf-m-plain" type="button" data-vm-operation-alert-toggle aria-label="Configuration changes need attention details" aria-expanded="${expanded}" aria-controls="vm-operation-alert-body">
+            <button class="pf-v6-c-button pf-m-plain" type="button" data-vm-operation-alert-toggle aria-label="${title} details" aria-expanded="${expanded}" aria-controls="vm-operation-alert-body">
               <span class="pf-v6-c-button__icon"><span class="pf-v6-c-alert__toggle-icon"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span></span>
             </button>
           </div>
