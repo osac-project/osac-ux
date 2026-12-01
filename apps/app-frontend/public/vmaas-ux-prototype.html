@@ -15254,7 +15254,7 @@
       const retry = Number(vm.externalIpRetryAttempt);
       const previousReason = scheduled ? vm.externalIpError : vmExternalIpRetryRunning(vm) ? vm.externalIpLastFailureReason : '';
       const failed = vmExternalIpStatus(vm) === 'failed' && !scheduled;
-      const action = vmExternalIpStatus(vm) === 'attaching' || (scheduled && !vm.externalIpAttached)
+      const action = vm.externalIpCancelPending ? '<p role="status">Cancellation requested. Waiting for confirmation.</p>' : vmExternalIpStatus(vm) === 'attaching' || (scheduled && !vm.externalIpAttached)
         ? '<button type="button" class="pf-v6-c-button pf-m-link pf-m-small" data-ip-cancel-attach>Cancel attachment</button>'
         : failed
           ? '<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-retry-attach>Retry attachment</button>'
@@ -15262,7 +15262,9 @@
       body.innerHTML = `<p><strong>${failed ? 'Failed' : detaching ? 'Detaching' : 'Attaching'}</strong></p><p>${detaching ? 'Current external IP' : 'Requested external IP'}: <strong>${target}</strong></p>${(vmExternalIpRetryRunning(vm) || scheduled) && retry > 0 ? `<p class="vm-config-operation__retry">Retry attempt: ${retry}</p>` : ''}${previousReason ? `<p class="vm-config-operation__retry">Previous attempt failed: ${escAttr(previousReason)}</p>` : ''}${action ? `<div class="pf-v6-u-mt-md">${action}</div>` : ''}`;
       externalIpProgressPopoverTrigger = trigger;
       const operationTitle = body.querySelector('p > strong');
-      if (operationTitle && !failed && vmExternalIpRetryRunning(vm)) {
+      if (operationTitle && vm.externalIpCancelPending) {
+        operationTitle.textContent = 'Canceling attachment';
+      } else if (operationTitle && !failed && vmExternalIpRetryRunning(vm)) {
         operationTitle.textContent = detaching ? 'Retrying detachment' : 'Retrying attachment';
       }
       trigger.setAttribute('aria-expanded', 'true');
@@ -15396,21 +15398,7 @@
           const vm = VMS.find(item => item.name === state.selectedVmName);
           const canCancelAttachment = !!ROLES[document.getElementById('role-select').value]?.canEditConfig && vm?.status !== 'deleting';
           if (canCancelAttachment && vm && (vmExternalIpStatus(vm) === 'attaching' || (vmExternalIpRetryScheduled(vm) && !vm.externalIpAttached))) {
-            clearTimeout(vm._extIpAttachTimer);
-            vm._extIpAttachTimer = null;
-            vm._extIpCompleteDemoStep = null;
-            vm.externalIpStatus = 'none';
-            vm.externalIpPending = '';
-            vm.externalIpRetrying = false;
-            vm.externalIpRetryAttempt = 0;
-            vm.externalIpLastFailureReason = '';
-            vm.externalIpRetryPlanned = false;
-            vm.externalIpNextRetryAt = '';
-            vm.externalIpError = '';
-            vm.externalIpAttempted = '';
-            closeExternalIpProgressPopover();
-            renderVmDetail();
-            toast('External IP attachment canceled.');
+            requestDemoAttachmentCancellation(vm);
           }
           return;
         }
@@ -16036,6 +16024,33 @@
       renderVmDetail();
     }
 
+    function requestDemoAttachmentCancellation(vm) {
+      if (vm.externalIpCancelPending) return;
+      clearTimeout(vm._extIpAttachTimer);
+      vm._extIpAttachTimer = null;
+      vm._extIpCompleteDemoStep = null;
+      vm.externalIpCancelPending = true;
+      vm.externalIpStatus = 'attaching';
+      vm.externalIpRetryPlanned = false;
+      vm.externalIpNextRetryAt = '';
+      closeExternalIpProgressPopover();
+      renderVmDetail();
+      // Simulated service acknowledgement; real cancellation waits for API confirmation.
+      setTimeout(() => {
+        vm.externalIpCancelPending = false;
+        vm.externalIpStatus = 'none';
+        vm.externalIpPending = '';
+        vm.externalIpRetrying = false;
+        vm.externalIpRetryAttempt = 0;
+        vm.externalIpLastFailureReason = '';
+        vm.externalIpError = '';
+        vm.externalIpAttempted = '';
+        closeExternalIpProgressPopover();
+        renderVmDetail();
+        toast('External IP attachment canceled.');
+      }, 2000);
+    }
+
     function vmExternalIpPanelHtml(vm, { canEdit = true } = {}) {
       const status = vmExternalIpStatus(vm);
       const retryScheduled = vmExternalIpRetryScheduled(vm);
@@ -16064,7 +16079,7 @@
         actions = `<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-toggle="external">Attach external IP</button>`;
       }
 
-      const operationLabel = retryScheduled ? 'Retry pending' : status === 'failed' ? 'Changes need attention' : status === 'detaching' ? (vmExternalIpRetryRunning(vm) ? 'Retrying detachment' : 'Detaching') : (vmExternalIpRetryRunning(vm) ? 'Retrying attachment' : 'Attaching');
+      const operationLabel = vm.externalIpCancelPending ? 'Canceling attachment' : retryScheduled ? 'Retry pending' : status === 'failed' ? 'Changes need attention' : status === 'detaching' ? (vmExternalIpRetryRunning(vm) ? 'Retrying detachment' : 'Detaching') : (vmExternalIpRetryRunning(vm) ? 'Retrying attachment' : 'Attaching');
       const progressControl = status === 'attaching' || status === 'detaching' || retryScheduled
         ? `${status === 'attaching' || status === 'detaching' ? '<span class="vm-access-section__spinner" aria-hidden="true"></span>' : ''}<button type="button" class="vm-operation-trigger" id="vm-external-ip-progress" data-external-ip-progress aria-label="${operationLabel} external IP. Show operation details" aria-haspopup="dialog" aria-expanded="false" aria-controls="external-ip-progress-popover">${operationLabel}</button>`
         : '';
@@ -18216,20 +18231,7 @@
       root.querySelector('[data-ip-cancel-attach]')?.addEventListener('click', () => {
         const vm = VMS.find(item => item.name === state.selectedVmName);
         if (!canEditConfig || !vm || vmExternalIpStatus(vm) !== 'attaching') return;
-        clearTimeout(vm._extIpAttachTimer);
-        vm._extIpAttachTimer = null;
-        vm._extIpCompleteDemoStep = null;
-        vm.externalIpStatus = 'none';
-        vm.externalIpPending = '';
-        vm.externalIpRetrying = false;
-        vm.externalIpRetryAttempt = 0;
-        vm.externalIpLastFailureReason = '';
-        vm.externalIpRetryPlanned = false;
-        vm.externalIpNextRetryAt = '';
-        vm.externalIpError = '';
-        vm.externalIpAttempted = '';
-        renderVmDetail();
-        toast('External IP attachment canceled.');
+        requestDemoAttachmentCancellation(vm);
       });
       root.querySelector('[data-ip-demo-complete]')?.addEventListener('click', () => {
         if (!EXTERNAL_IP_CAPTURE_MODE || !v._extIpCompleteDemoStep) return;
