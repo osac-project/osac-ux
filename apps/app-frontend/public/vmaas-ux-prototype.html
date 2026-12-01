@@ -8476,7 +8476,7 @@
         <div class="nic-modal__header">
           <div>
             <h2 class="nic-modal__title" id="extip-modal-title">Attach external IP</h2>
-            <p class="form-helper" id="extip-modal-desc" style="margin:8px 0 0;">Choose an available address from the project IP pool.</p>
+            <p class="form-helper" id="extip-modal-desc" style="margin:8px 0 0;">Select an available address from the project IP pool.</p>
           </div>
           <button type="button" class="pf-v6-c-button pf-m-plain" id="extip-modal-close" aria-label="Close">
             <span class="pf-v6-c-button__icon"><i class="fas fa-times" aria-hidden="true"></i></span>
@@ -9268,7 +9268,7 @@
     /** Neutral copy — GPU is not explained here (independent of vCPU/memory; OSAC-4864). */
     function editComputeModalDescription(pendingResize = false) {
       return pendingResize
-        ? 'Choose the instance type this VM will use after its next restart.'
+        ? 'Select the instance type this VM will use after its next restart.'
         : 'Select a new instance type for this virtual machine.';
     }
 
@@ -10558,7 +10558,7 @@
       const lifecycle = COMPUTE_RESOURCES.find(c => c.id === d.computeResource)?.lifecycle
         || getCatalogInstanceType(d.computeResource)?.lifecycle;
       if (lifecycle === 'Obsolete') {
-        errors.computeResource = 'This instance type is obsolete. Choose another catalog item or instance type.';
+        errors.computeResource = 'This instance type is obsolete. Select another catalog item or instance type.';
       } else if (!d.computeResource) {
         errors.computeResource = 'Select an instance type to continue.';
       }
@@ -12063,7 +12063,7 @@
       let html = '';
       if (key === 'general') {
         html = `
-          <p class="create-resource-wiz__help">Choose a project, name this secret, and optionally add a description and labels.</p>
+          <p class="create-resource-wiz__help">Select a project, name this secret, and optionally add a description and labels.</p>
           <div class="form-field">
             <label for="sc-project">Project <span class="req">*</span></label>
             ${pfSelect({
@@ -13843,7 +13843,7 @@
         errors.name = `${draft.name} already exists.`;
       }
       if (!draft.isGlobal && !draft.tenantId) {
-        errors.tenant = 'Select a tenant, or choose Global scope.';
+        errors.tenant = 'Select a tenant, or select Global scope.';
       }
       draft.fieldErrors = errors;
       return Object.keys(errors).length === 0;
@@ -13868,7 +13868,7 @@
       { id: 'vsphere_vm', label: 'vsphere_vm', desc: 'Provision virtual machines on VMware vSphere.' },
     ];
     const CATALOG_PROVISIONING_TEMPLATE_HELP =
-      'A provisioning template is the set of steps OSAC uses to create a VM. Choose the one for the platform where these VMs should run.';
+      'A provisioning template is the set of steps OSAC uses to create a VM. Select the one for the platform where these VMs should run.';
 
     /** Shared Create VM / Create VM Catalog Item step and field help. Optional is signaled by no asterisk, not by copy. */
     const WIZARD_HELP = {
@@ -14549,7 +14549,7 @@
       if (draft.step === 0) {
         if (!draft.editName) return validateGeneralStep(draft, INSTANCE_TYPES.map(it => it.name));
         draft.fieldErrors = !draft.isGlobal && !draft.tenantId
-          ? { tenant: 'Select a tenant, or choose Global scope.' } : {};
+          ? { tenant: 'Select a tenant, or select Global scope.' } : {};
         return Object.keys(draft.fieldErrors).length === 0;
       }
       if (draft.step === 1) {
@@ -16368,7 +16368,7 @@
       if (!m?.name || !m.network) return;
       const existing = existingNicsForContext(m.context);
       if (existing.some(n => n.name === m.name)) {
-        toast(`Network “${m.name}” already exists. Choose another name.`);
+        toast(`Network “${m.name}” already exists. Select another name.`);
         return;
       }
       const nic = {
@@ -23441,8 +23441,8 @@
           };
         }
         const detailsHelp = providerScope
-          ? 'Assign the VM catalog item to a tenant (or make it global), then enter a name and choose a provisioning template. Names are unique per tenant.'
-          : 'Choose a project, then name this VM catalog item and choose a provisioning template.';
+          ? 'Assign the VM catalog item to a tenant (or make it global), then enter a name and select a provisioning template. Names are unique per tenant.'
+          : 'Select a project, then name this VM catalog item and select a provisioning template.';
         const selectedTemplate = CATALOG_PROVISIONING_TEMPLATES.find(t => t.id === c.provisioningTemplate) || CATALOG_PROVISIONING_TEMPLATES[0];
         const templateFilter = (c.provisioningTemplateFilter || '').trim().toLowerCase();
         const templateOptions = CATALOG_PROVISIONING_TEMPLATES.filter(t => !templateFilter || `${t.label} ${t.desc}`.toLowerCase().includes(templateFilter));
@@ -23707,7 +23707,7 @@
               describedBy: state.fieldErrors.ciInstanceType ? 'err-ciInstanceType' : '',
               options: computeOptions.map(catalogInstanceTypeOptionMeta),
             })}
-            ${currentObsolete ? '<p class="muted">The current instance type is obsolete. Choose a different type for new VMs.</p>' : ''}
+            ${currentObsolete ? '<p class="muted">The current instance type is obsolete. Select a different type for new VMs.</p>' : ''}
             ${providerFieldErrorHtml(state.fieldErrors.ciInstanceType, 'err-ciInstanceType')}
           </div>
         `;
@@ -24423,7 +24423,7 @@
           hydrateCatalogScope(c);
           applyCatalogScope(c);
           if (!c.isGlobal && !c.tenantId) {
-            errors.ciTenants = 'Select a tenant, or choose Global scope.';
+            errors.ciTenants = 'Select a tenant, or select Global scope.';
           }
         }
         if (!c.provisioningTemplate) {
@@ -24435,7 +24435,7 @@
           errors.ciDiskImage = 'Select a disk image to continue.';
         }
         if (!state.catalogEditId && getCatalogInstanceType(c.instanceTypeId || c.computeResourceId)?.lifecycle === 'Obsolete') {
-          errors.ciInstanceType = 'Choose an active or deprecated instance type.';
+          errors.ciInstanceType = 'Select an active or deprecated instance type.';
         }
         if ((c.computeAccess || 'editable') === 'locked' && !(c.instanceTypeId || c.computeResourceId)) {
           errors.ciInstanceType = 'Select an instance type to continue.';
