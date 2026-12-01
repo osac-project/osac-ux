@@ -10549,6 +10549,8 @@
     function validateDetailsFields(d = state.data) {
       const errors = {};
       if (!String(d.name || '').trim()) errors.name = 'Enter a name or generate one.';
+      else if (!isValidDnsLabel(d.name)) errors.name = 'Use lowercase letters, numbers, and hyphens; start and end with a letter or number.';
+      else if (new URLSearchParams(location.search).has('createRecovery') && VMS.some(vm => vm.name === d.name && (vm.ns || vm.project) === d.project)) errors.name = 'A virtual machine with this name already exists in this project. Enter a different name.';
       return errors;
     }
 
@@ -10591,6 +10593,7 @@
       if (Object.keys(configure).length) return { stepKey: 'config-compute', errors: configure };
       const networking = validateNetworkingFields(d);
       if (Object.keys(networking).length) return { stepKey: 'config-network', errors: networking };
+      if (d.cloudInitSource === 'secret' && d.cloudInitSecretId === 'demo-missing-secret') return { stepKey: 'access-init', errors: { cloudInitSecret: 'This secret is no longer available. Select another secret or enter a value.' } };
       return null;
     }
 
@@ -11829,7 +11832,8 @@
       emptyNoun,
     }) {
       const type = kind === 'ssh' ? 'SSH' : 'USER_DATA';
-      const options = secretsForProject(project, type).map(s => ({
+      const demoEmpty = type === 'USER_DATA' && new URLSearchParams(location.search).get('createRecovery') === 'secret-empty';
+      const options = (demoEmpty ? [] : secretsForProject(project, type)).map(s => ({
         id: s.id,
         title: s.name,
         desc: s.description || '',
@@ -19538,7 +19542,7 @@
         const currentProject = d.project || createContextProject() || 'project-a';
         d.project = currentProject;
         const q = (state.tplFilter || '').toLowerCase();
-        const projectTemplates = TEMPLATES.filter(t => (t.project || 'project-a') === currentProject);
+        const projectTemplates = new URLSearchParams(location.search).get('createRecovery') === 'empty-project' ? [] : TEMPLATES.filter(t => (t.project || 'project-a') === currentProject);
         const list = projectTemplates.filter(t => {
           if (!q) return true;
           const hay = `${t.name} ${t.osImage || ''} ${t.description || ''} ${t.cpu || ''} ${t.mem || ''} ${t.storage || ''} ${t.bootDiskGiB || ''}`.toLowerCase();
@@ -19862,11 +19866,11 @@
         }
         const tplEmptyHtml = noTemplatesInProject
           ? emptyStateHtml({
-            title: 'No templates found in this project',
+            title: 'No templates are available in this project.',
             body: 'Select a different project, or ask an administrator to add templates.',
           })
           : '';
-        const tplSearchEmptyHtml = noSearchMatches ? emptyStateSearchHtml('templates') : '';
+        const tplSearchEmptyHtml = noSearchMatches ? emptyStateSearchHtml('templates') + '<button type="button" class="pf-v6-c-button pf-m-link" id="tpl-clear-search">Clear search</button>' : '';
         const tplCatalogHtml = noTemplatesInProject
           ? tplEmptyHtml
           : (noSearchMatches
@@ -19953,6 +19957,9 @@
             document.querySelector(`.tpl-step [data-tpl="${returnId}"]`)?.focus();
           });
         };
+        panel.querySelector('#tpl-clear-search')?.addEventListener('click', () => {
+          state.tplFilter = ''; renderWizard(); document.getElementById('tpl-filter')?.focus();
+        });
         panel.querySelectorAll('[data-tpl]').forEach(el => {
           el.addEventListener('click', () => selectTpl(el.dataset.tpl));
           el.addEventListener('keydown', e => {
@@ -21863,12 +21870,86 @@
       }
 
       updateCostEstimate(key);
+      renderCreateRecoveryDemo(key);
+    }
+
+    function renderCreateRecoveryDemo(key) {
+      const scenario = new URLSearchParams(location.search).get('createRecovery');
+      if (!scenario || state.wizard !== 'vm') return;
+      document.getElementById('create-recovery-demo')?.remove();
+      const controls = document.createElement('div');
+      controls.id = 'create-recovery-demo';
+      controls.className = 'provisioning-demo-controls';
+      controls.innerHTML = `<label for="create-recovery-scenario">Demo scenario — backend recovery proposals</label><select id="create-recovery-scenario">
+        ${Object.entries({ 'empty-project':'Empty project', 'no-results':'No search matches', validation:'Required name', duplicate:'Duplicate name', storage:'Editable storage', secret:'Selected cloud-init secret', 'secret-empty':'No cloud-init secrets', 'secret-unavailable':'Secret unavailable', 'create-failed':'Create failed', 'create-uncertain':'Create result unknown' }).map(([value,label])=>`<option value="${value}" ${value===scenario?'selected':''}>${label}</option>`).join('')}</select>`;
+      document.getElementById('wiz-panel').prepend(controls);
+      controls.querySelector('select').addEventListener('change', event => {
+        readFields();
+        const url = new URL(location.href); url.searchParams.set('createRecovery', event.target.value);
+        location.assign(url.href);
+      });
+      const panel = document.getElementById('wiz-panel');
+      if (key === 'access-init' && state.data.cloudInitSource === 'secret') {
+        const note = document.createElement('p'); note.className = 'pf-v6-u-mb-md';
+        if (scenario === 'secret-empty') note.textContent = 'No cloud-init secrets are available in this project. Enter a value instead, or create a secret.';
+        if (scenario === 'secret-unavailable' && state.data.cloudInitSecretId === 'demo-missing-secret') { note.textContent = 'This secret is no longer available. Select another secret or enter a value.'; note.setAttribute('role','alert'); }
+        if (note.textContent) panel.querySelector('#vm-ud-secret-select')?.after(note);
+      }
+      if (key !== 'review') return;
+      const next = document.getElementById('wiz-next');
+      const phase = state.vmCreateRequest;
+      next.disabled = ['submitting', 'uncertain', 'checking'].includes(phase);
+      if (phase === 'submitting') next.textContent = 'Creating…';
+      if (phase === 'failed') next.textContent = 'Try again';
+      if (!phase) return;
+      const message = document.createElement('div');
+      message.className = 'pf-v6-c-alert pf-m-inline pf-m-' + (phase === 'failed' ? 'danger' : 'info');
+      message.setAttribute('role', phase === 'failed' ? 'alert' : 'status');
+      const text = phase === 'failed' ? 'Couldn’t create this VM. Your entries have been saved. Try again.'
+        : phase === 'uncertain' ? 'We couldn’t confirm whether the VM was created. Check its status before trying again.'
+        : phase === 'checking' ? 'Checking whether the VM was created…'
+        : phase === 'retry-confirmed' ? 'The VM was not created. You can try again.'
+        : 'Creating your virtual machine…';
+      message.innerHTML = `<div class="pf-v6-c-alert__title">${text}</div>${phase === 'uncertain' ? '<div class="pf-v6-c-alert__description"><button type="button" class="pf-v6-c-button pf-m-secondary" id="check-vm-creation">Check creation status</button></div>' : ''}`;
+      controls.after(message);
+      message.querySelector('button')?.addEventListener('click', () => {
+        state.vmCreateRequest = 'checking'; renderWizard();
+        setTimeout(() => { state.vmCreateRequest = 'retry-confirmed'; renderWizard(); }, 1200);
+      });
+    }
+
+    function initializeCreateRecoveryDemo() {
+      const scenario = new URLSearchParams(location.search).get('createRecovery');
+      if (!scenario) return;
+      const d = state.data;
+      d.project = 'project-a';
+      d.name = 'vm-recovery-example';
+      d.templateId = 'catalog-custom-1';
+      d.catalogPreset = { fields: { image:'editable', compute:'editable', bootDisk:'editable' } };
+      const image = CATALOG_DISK_IMAGE_OPTIONS.find(image => image.guestOs !== 'Microsoft Windows');
+      if (image) applyDiskImageToForm(d, image.id);
+      state.vmCreateRequest = null;
+      state.maxVisited = 6;
+      state.step = { 'empty-project':0, 'no-results':0, validation:1, duplicate:1, storage:3, secret:5, 'secret-empty':5, 'secret-unavailable':5, 'create-failed':6, 'create-uncertain':6 }[scenario] ?? 0;
+      if (scenario === 'empty-project') d.templateId = null;
+      if (scenario === 'no-results') { d.templateId = null; state.tplFilter = 'no-matching-template'; }
+      if (scenario === 'validation') { d.name = ''; state.fieldErrors = { name:'Enter a name or generate one.' }; }
+      if (scenario === 'duplicate') { d.name = VMS.find(vm => vm.ns === 'project-a').name; state.fieldErrors = validateDetailsFields(d); }
+      if (scenario.startsWith('secret')) {
+        d.cloudInitSource = 'secret';
+        d.cloudInit = '#cloud-config\nusers:\n  - default';
+        d.cloudInitSecretId = secretsForProject(d.project, 'USER_DATA')[0]?.id || '';
+        if (scenario === 'secret-empty') d.cloudInitSecretId = '';
+        if (scenario === 'secret-unavailable') d.cloudInitSecretId = 'demo-missing-secret';
+      }
+      renderWizard();
     }
 
     function goNext() {
       readFields();
       const steps = stepsForType();
       const key = steps[state.step].key;
+      if (key === 'review' && state.vmCreateRequest === 'failed') state.vmCreateRequest = 'retry-confirmed';
 
       if (state.wizard === 'vm' && (key === 'access-init' || key === 'review') && isWindowsOs(state.data)) {
         if (!validateWindowsSysprepOrToast(state.data)) return;
@@ -22024,6 +22105,10 @@
             return;
           }
         } else if (key === 'access-init') {
+          if (state.data.cloudInitSource === 'secret' && state.data.cloudInitSecretId === 'demo-missing-secret') {
+            applyStepValidation({ cloudInitSecret: 'This secret is no longer available. Select another secret or enter a value.' });
+            return;
+          }
           clearFieldErrors();
         } else if (key === 'review' || state.step === steps.length - 1) {
           const gate = firstCreateVmGate(state.data);
@@ -22062,6 +22147,17 @@
       }
 
       if (state.step === steps.length - 1) {
+        const demo = new URLSearchParams(location.search).get('createRecovery');
+        if (['create-failed', 'create-uncertain'].includes(demo) && state.vmCreateRequest !== 'retry-confirmed') {
+          if (['submitting', 'uncertain', 'checking'].includes(state.vmCreateRequest)) return;
+          state.vmCreateRequest = 'submitting';
+          renderWizard();
+          setTimeout(() => {
+            state.vmCreateRequest = demo === 'create-uncertain' ? 'uncertain' : 'failed';
+            renderWizard();
+          }, 1200);
+          return;
+        }
         closeWizard();
         if (!VMS.find(v => v.name === state.data.name)) {
           const osMap = { rhel: 'RHEL', windows: 'Windows', fedora: 'Fedora', centos: 'CentOS', other: 'Other' };
@@ -27029,6 +27125,7 @@
       if (params.has('catalogBadgePreview')) setView('templates');
       if (createParam === '1' || viewParam === 'create') {
         openWizard('template');
+        initializeCreateRecoveryDemo();
       } else if (vmParam || viewParam === 'overview' || params.has('provisioning')) {
         const vmName = provisioningVersionEnabled() && params.has('provisioning') ? 'vm-provisioning-demo' : vmParam || 'azure-baboon-27';
         const exists = VMS.some(v => v.name === vmName);
