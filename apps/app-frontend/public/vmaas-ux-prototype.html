@@ -15383,7 +15383,8 @@
           e.preventDefault();
           e.stopPropagation();
           const vm = VMS.find(item => item.name === state.selectedVmName);
-          if (canEditConfig && vm && (vmExternalIpStatus(vm) === 'attaching' || (vmExternalIpRetryScheduled(vm) && !vm.externalIpAttached))) {
+          const canCancelAttachment = !!ROLES[document.getElementById('role-select').value]?.canEditConfig && vm?.status !== 'deleting';
+          if (canCancelAttachment && vm && (vmExternalIpStatus(vm) === 'attaching' || (vmExternalIpRetryScheduled(vm) && !vm.externalIpAttached))) {
             clearTimeout(vm._extIpAttachTimer);
             vm._extIpAttachTimer = null;
             vm._extIpCompleteDemoStep = null;
