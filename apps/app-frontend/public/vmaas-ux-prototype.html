@@ -8403,7 +8403,7 @@
           </div>
           <h1 class="pf-v6-c-modal-box__title" id="restart-vm-title">Restart VM?</h1>
           <div class="pf-v6-c-modal-box__description" id="restart-vm-description">
-            Restarting interrupts running workloads and disconnects active sessions.
+            Your running workloads will be interrupted and active sessions disconnected.
           </div>
         </div>
         <div class="pf-v6-c-modal-box__body" id="restart-vm-body" role="region" aria-label="Scheduled changes to apply" tabindex="0"></div>
@@ -9271,7 +9271,7 @@
     function editComputeModalDescription(pendingResize = false) {
       return pendingResize
         ? 'Select the instance type this VM will use after its next restart.'
-        : 'Select a new instance type for this virtual machine.';
+        : 'Select a new instance type for this VM.';
     }
 
     /** OSAC-4281: boot disk access mode (RWX → hot-plug; RWO / unknown → restart). */
@@ -9454,7 +9454,7 @@
       if (!rr || !Array.isArray(rr.changes) || !rr.changes.length) return '';
       const expanded = rr.expanded === true;
       const title = 'Restart required';
-      const message = 'Restart this VM to apply the scheduled changes.';
+      const message = 'The VM is still using its current configuration. Restart it to apply these changes:';
       const msg = String(message).replace(/</g, '&lt;');
       const changes = rr.changes.map(c => {
         const section = String(c.section || 'Details').replace(/</g, '&lt;');
@@ -9483,7 +9483,6 @@
             <div class="pf-v6-c-alert__description" id="vm-resize-status-body" ${expanded ? '' : 'hidden'}>
               <div class="vm-restart-required__body">
                 <p>${msg}</p>
-                <p class="vm-restart-required__changes-label">Scheduled changes:</p>
                 <ul class="vm-restart-required__changes">${changes}</ul>
               </div>
             </div>
@@ -9783,7 +9782,7 @@
       const resizeAlert = editComputeResizeAlertHtml(m.resizePath, selectionChanged);
       const submitErrorAlert = editComputeSubmitErrorAlertHtml(m.submitError);
       const descEl = document.getElementById('compute-modal-desc');
-      if (descEl) descEl.textContent = editComputeModalDescription(m.pendingResize);
+      if (descEl) descEl.textContent = `${editComputeModalDescription(m.pendingResize)} GPU configuration cannot change during resize.`;
       const titleEl = document.querySelector('#compute-modal-title .pf-v6-c-modal-box__title-text');
       if (titleEl) titleEl.textContent = m.pendingResize ? 'Edit scheduled resize' : 'Edit instance type';
       const saveBtn = document.getElementById('compute-modal-save');
@@ -9795,7 +9794,7 @@
           ${submitErrorAlert}
           ${resizeAlert}
           ${m.pendingResize ? `<p class="muted">Using now: <strong>${richSelectEsc(m.activeId)}</strong><br>Scheduled after restart: <strong>${richSelectEsc(m.initialId)}</strong></p>` : ''}
-          <p class="muted pf-v6-u-mb-md">${requireGpu ? `GPU configuration: ${richSelectEsc(vmResizeGpuSummary(m.initialId))}. ` : ''}GPU configuration cannot change during resize.</p>
+          ${requireGpu ? `<p class="muted pf-v6-u-mb-md">GPU configuration: ${richSelectEsc(vmResizeGpuSummary(m.initialId))}.</p>` : ''}
           <div class="form-field">
           <label id="f-edit-compute-resource-label">Instance type <span class="req">*</span></label>
           <div class="rich-select rich-select--typeahead ${m.menuOpen ? 'pf-m-expanded' : ''}" id="edit-compute-select">
@@ -17238,9 +17237,9 @@
       document.getElementById('restart-vm-body').innerHTML = `
         ${message ? `<p class="pf-v6-u-mb-md" role="status">${escAttr(message)}</p>` : ''}
         ${changes.length ? `
-          <p class="pf-v6-u-mb-sm">This restart will apply these scheduled changes:</p>
+          <p class="pf-v6-u-mb-sm">Restarting applies these scheduled configuration changes:</p>
           <ul class="pf-v6-c-list">${changes.map(change => `
-            <li>${escAttr(change.section || 'Configuration')} — ${escAttr(change.label)}${change.from != null && change.to != null
+            <li>${change.section && change.section !== 'Configuration' ? escAttr(change.section) + ' — ' : ''}${escAttr(change.label)}${change.from != null && change.to != null
               ? `: ${escAttr(change.from)} → ${escAttr(change.to)}` : ''}</li>`).join('')}
           </ul>` : '<p>No configuration changes are scheduled for this restart.</p>'}`;
     };
