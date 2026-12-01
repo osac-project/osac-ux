@@ -7042,7 +7042,7 @@
       overflow: hidden;
     }
 
-    /* Create VM — Estimate cost right panel (step 2+) */
+    /* Create VM — Estimated cost right panel (step 2+) */
     .wiz-main-with-cost {
       display: flex;
       flex: 1 1 auto;
@@ -7971,15 +7971,15 @@
           <div class="pf-v6-c-wizard__main">
             <div class="wiz-main-with-cost" id="wiz-main-with-cost">
               <div class="pf-v6-c-wizard__main-body" id="wiz-panel" tabindex="-1"></div>
-              <aside class="cost-estimate" id="cost-estimate" hidden aria-label="Estimate cost">
-                <h3 class="cost-estimate__title">Estimate cost</h3>
+              <aside class="cost-estimate" id="cost-estimate" hidden aria-label="Estimated cost">
+                <h3 class="cost-estimate__title">Estimated cost</h3>
                 <div class="cost-estimate__total">
                   <div class="cost-estimate__hour" id="cost-estimate-hour">—</div>
                   <div class="cost-estimate__month" id="cost-estimate-month">—</div>
                 </div>
                 <dl class="cost-estimate__breakdown" id="cost-estimate-breakdown"></dl>
                 <p class="cost-estimate__delta" id="cost-estimate-delta" hidden></p>
-                <p class="cost-estimate__note" id="cost-estimate-note">Same rates as template cards — updates when you change compute or storage. Actual billing may vary.</p>
+                <p class="cost-estimate__note" id="cost-estimate-note">Same rates as template cards — updates when you change compute or storage. Actual billing can vary.</p>
                 <p class="cost-estimate__note" id="cost-estimate-network-note" hidden>Network settings don’t change this estimate.</p>
               </aside>
             </div>
@@ -8793,7 +8793,7 @@
       return CATALOG_DISK_IMAGE_OPTIONS.find(d => d.id === t.diskImageId) || null;
     }
     function templateSizeGovBadge(editable) {
-      const label = editable ? 'Size editable' : 'Size locked';
+      const label = editable ? 'Editable' : 'Locked';
       const mod = editable ? ' catalog-gov-badge--editable' : '';
       return `<span class="catalog-gov-badge${mod}">${label}</span>`;
     }
@@ -9824,7 +9824,7 @@
       };
     }
 
-    /** Same calculator as the Estimate cost panel — keeps catalog cards in sync. */
+    /** Same calculator as the Estimated cost panel — keeps catalog cards in sync. */
     function estimateCatalogItemCost(tpl) {
       if (!tpl) return estimateVmCost({ computeResource: 'small', bootDiskGiB: 0, bootDiskUnit: 'GiB', extraDisks: [] });
       return estimateVmCost({
@@ -9895,9 +9895,9 @@
       const sizeLocked = fields.compute === 'locked' && fields.bootDisk === 'locked';
       const hasExtraDisks = (d.extraDisks || []).length > 0;
       if (sizeLocked && !hasExtraDisks) {
-        return 'Rates match this template. Actual billing may vary.';
+        return 'Rates match this template. Actual billing can vary.';
       }
-      return 'Same rates as template cards — updates when you change compute or storage. Actual billing may vary.';
+      return 'Same rates as template cards — updates when you change compute or storage. Actual billing can vary.';
     }
 
     function updateCostEstimate(key) {
@@ -13433,9 +13433,9 @@
     /** Shared Create VM / Create VM Catalog Item step and field help. Optional is signaled by no asterisk, not by copy. */
     const WIZARD_HELP = {
       computeCatalog:
-        'Choose a guest operating system, disk image, and instance type. Use the GPU checkbox to switch between instance types with and without a GPU.',
+        'Select a guest operating system, disk image, and instance type. Use the GPU checkbox to switch between instance types with and without a GPU.',
       instanceType:
-        'Choose an instance type. Use the GPU checkbox to switch between instance types with and without a GPU.',
+        'Select an instance type. Use the GPU checkbox to switch between instance types with and without a GPU.',
       storage:
         'Set the boot disk size and storage tier. Add additional disks if you need more storage.',
       accessLinux:
@@ -13449,11 +13449,11 @@
       cloudInit:
         'User data applied when the virtual machine starts.',
       cloudInitSupported:
-        'User data applied when the virtual machine starts. Supported on Fedora and RHEL images.',
+        'Supported on Fedora and RHEL images.',
       cloudInitSecret:
-        'Choose a USER_DATA secret from this project, or create one.',
+        'Select a USER_DATA secret from this project, or create one.',
       sshSecret:
-        'Choose an SSH-type secret from this project, or create one.',
+        'Select an SSH-type secret from this project, or create one.',
       sysprep:
         'Supply an Unattend.xml for first-boot customization.',
     };
@@ -17189,7 +17189,7 @@
                   ${gpuFieldsHtml}
                 </section>
                 <section class="ethan-detail-col" aria-labelledby="vm-access-title">
-                  <h3 class="ethan-detail-col__title" id="vm-access-title">Access &amp; Initial run</h3>
+                  <h3 class="ethan-detail-col__title" id="vm-access-title">Access and initial run</h3>
                   ${vmExternalIpPanelHtml(v, { canEdit: canEditConfig })}
                   ${sysprepDisplay != null
                     ? itField('Sysprep (Unattend.xml)', sysprepDisplay)
@@ -17485,14 +17485,14 @@
         ];
       }
       if (state.createType === 'template') {
-        /* Details → Compute configuration → Storage → Network → Access & Initial run → Review */
+        /* Details → Compute configuration → Storage → Network → Access and initial run → Review */
         return [
-          { key: 'catalog', label: 'Select template', navNum: 1 },
+          { key: 'catalog', label: 'Template', navNum: 1 },
           { key: 'details', label: 'Details', navNum: 2 },
           { key: 'config-compute', label: 'Compute configuration', navNum: 3 },
           { key: 'config-storage', label: 'Storage', navNum: 4 },
           { key: 'config-network', label: 'Networking', navNum: 5 },
-          { key: 'access-init', label: 'Access & Initial run', navNum: 6 },
+          { key: 'access-init', label: 'Access and initial run', navNum: 6 },
           { key: 'review', label: 'Review and create', navNum: 7 },
         ];
       }
@@ -18340,7 +18340,7 @@
           <div class="section-block">
             ${isCatalogFlow ? `
             <h3>Details</h3>
-            <p class="step-help">Name your virtual machine.</p>
+
             <div class="project-context pf-v6-c-alert pf-m-inline pf-m-info" role="status">
               <div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div>
               <div class="pf-v6-c-alert__title">
@@ -18349,7 +18349,7 @@
             </div>
             ` : '<h3 class="section-label">General info</h3>'}
             <div class="form-field ${state.fieldErrors.name ? 'pf-m-error' : ''}" data-field="name">
-              <label for="f-name">Name <span class="req">*</span></label>
+              <label for="f-name">Virtual machine name <span class="req">*</span></label>
               <div class="name-row">
                 <input type="text" id="f-name" value="${d.name}"
                   placeholder="${isCatalogFlow ? 'e.g. cyan-narwhal-42' : 'Enter a name or click the refresh icon to generate one'}"
@@ -18513,7 +18513,7 @@
 
         panel.innerHTML = `
           <h3>Guest operating system</h3>
-          <p class="step-help">Choose your OS to ensure the best compatibility and system stability for your virtual machine.</p>
+          <p class="step-help">Select your OS to ensure the best compatibility and system stability for your virtual machine.</p>
           <div class="os-grid">
             ${families.map(f => `
               <button type="button" class="os-card ${d.osFamily === f.id ? 'pf-m-selected' : ''}" data-os="${f.id}">
@@ -18820,7 +18820,7 @@
             <p class="tpl-card__desc">${t.description || ''}</p>
             ${templateCardSpecsHtml(specs, cardStorage(t), templateDiskImageSpecHtml(t))}
             <div class="tpl-card__footer">
-              <span class="tpl-card__cost-label">Estimate cost</span>
+              <span class="tpl-card__cost-label">Estimated cost</span>
               <span class="tpl-card__cost-values">
                 ${sizeEditable ? `From ${rates.hour}` : rates.hour}
                 <span class="tpl-card__cost-month">${rates.month}</span>
@@ -18899,7 +18899,7 @@
               note: 'Starting default · Storage step',
             });
           }
-          editableItems.push({ label: 'Access', value: 'SSH key, Cloud-init, or Sysprep', note: 'Access & Initial run step' });
+          editableItems.push({ label: 'Access', value: 'SSH key, Cloud-init, or Sysprep', note: 'Access and initial run step' });
           editableItems.push({ label: 'Networking', value: 'Tenant default or custom network, external IP', note: 'Networking step' });
           const govList = (items) => `
             <ul class="tpl-drawer__gov-list">
@@ -18957,7 +18957,7 @@
                 <p class="tpl-drawer__cost-note">
                   ${sizeEditable
                     ? 'Starting estimate from template defaults. Cost updates on Configure if you change size. OS image stays locked.'
-                    : 'Same rates as template cards. Size is locked for this template. Actual billing may vary.'}
+                    : 'Same rates as template cards. Size is locked for this template. Actual billing can vary.'}
                 </p>
           `;
           drawer = `
@@ -18996,7 +18996,7 @@
                       aria-selected="${drawerTab === 'cost'}"
                       aria-controls="tpl-drawer-panel-cost"
                       tabindex="${drawerTab === 'cost' ? '0' : '-1'}">
-                      <span class="pf-v6-c-tabs__item-text">Estimate cost</span>
+                      <span class="pf-v6-c-tabs__item-text">Estimated cost</span>
                     </button>
                   </li>
                 </ul>
@@ -19040,7 +19040,7 @@
                         <th>vCPUs</th>
                         <th>Memory</th>
                         <th>Storage</th>
-                        <th>Estimate cost</th>
+                        <th>Estimated cost</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -19052,8 +19052,8 @@
         panel.innerHTML = `
           <div class="tpl-step">
             <div>
-              <h3>Select template</h3>
-              <p class="step-help">Choose a project to see the templates available to you there. The virtual machine will be created in that project. Then select a template to review details and click Next.</p>
+              <h3>Template</h3>
+              <p class="step-help">Select a project to view its available templates and set where your virtual machine will be created. Select a template to review its details, then click Next.</p>
               ${(() => {
                 const catalogErr = providerFieldErrorHtml(state.fieldErrors.catalog, 'err-catalog');
                 return catalogErr ? `<div class="tpl-step__error">${catalogErr}</div>` : '';
@@ -19445,7 +19445,7 @@
                   disabled aria-disabled="true" aria-label="Instance type"
                   aria-describedby="f-compute-locked-help${state.fieldErrors.computeResource ? ' err-computeResource' : ''}" />
                 <p class="form-helper" id="f-compute-locked-help">${COMPUTE_RESOURCES.find(c => c.id === d.computeResource)?.lifecycle === 'Obsolete'
-                  ? 'This template uses an obsolete instance type. Choose a different catalog item to continue.'
+                  ? 'This template uses an obsolete instance type. Select a different catalog item to continue.'
                   : 'This size is set by the template and can’t be changed during create. You can edit the instance type after the virtual machine is created.'}</p>
                 ${fieldErrorHtml('computeResource')}
               </div>
@@ -19678,10 +19678,10 @@
                   <span>Boot disk size (GiB)</span>
                   ${fieldGovBadge('locked', 'size')}
                 </label>
-                <input type="number" id="f-boot-disk" class="unit-size-input" value="${diskVal}"
+                <span tabindex="0" title="Set by template and cannot be changed during creation." aria-describedby="f-boot-locked-help"><input type="number" id="f-boot-disk" class="unit-size-input" value="${diskVal}"
                   disabled aria-disabled="true" aria-label="Boot disk size in GiB"
-                  aria-describedby="f-boot-locked-help" />
-                ${pfHelperText('Boot disk size is set by the template and can’t be changed during create. Add additional disks below if you need more storage.', 'f-boot-locked-help')}
+                  aria-describedby="f-boot-locked-help" /></span>
+                <span class="pf-v6-screen-reader" id="f-boot-locked-help">Set by template and cannot be changed during creation.</span>
               </div>
           `;
           const bootTierFieldHtml = bootEditable ? `
@@ -19716,7 +19716,7 @@
                   <span>Boot storage tier</span>
                   ${fieldGovBadge('locked')}
                 </label>
-                ${renderTypeaheadRichSelectHtml({
+                <span tabindex="0" title="Set by template and cannot be changed during creation." aria-describedby="f-boot-tier-locked-help">${renderTypeaheadRichSelectHtml({
                   rootId: 'vm-boot-tier-select',
                   toggleId: 'f-boot-tier-toggle',
                   menuId: 'vm-boot-tier-menu',
@@ -19733,8 +19733,8 @@
                     title: t.name,
                     desc: t.description || '',
                   })),
-                })}
-                ${pfHelperText('Boot storage tier is set by the template and can’t be changed during create.', 'f-boot-tier-locked-help')}
+                })}</span>
+                <span class="pf-v6-screen-reader" id="f-boot-tier-locked-help">Set by template and cannot be changed during creation.</span>
               </div>
           `;
           const bootFieldHtml = `${bootSizeFieldHtml}${bootTierFieldHtml}`;
@@ -19749,7 +19749,7 @@
           `;
           const storageStepHelp = bootEditable
             ? WIZARD_HELP.storage
-            : 'Boot disk size and boot storage tier are locked by the template. Add additional disks below if needed.';
+            : 'Boot disk size and storage tier are locked by the template. Add additional disks below if you need more storage.';
 
           panel.innerHTML = `
             <h3>Storage</h3>
@@ -20006,7 +20006,7 @@
             : 'No external IP at launch. You can attach one later from the instance.';
           panel.innerHTML = `
             <h3>Networking</h3>
-            <p class="step-help">Choose a network and whether to auto-attach an external IP.</p>
+            <p class="step-help">Select a network and whether to auto-attach an external IP.</p>
             <div class="vm-config__fields">
               <div class="form-field">
                 <label id="f-network-path-label">Network <span class="req">*</span></label>
@@ -20024,7 +20024,7 @@
                     {
                       value: 'custom',
                       title: 'Custom network',
-                      desc: 'Choose a virtual network, subnet, and security group.',
+                      desc: 'Select a virtual network, subnet, and security group.',
                     },
                   ],
                 })}
@@ -20561,11 +20561,11 @@
           const initExpanded = !!(initValue && String(initValue).trim());
           const inlinePanel = `
             <div class="form-field" style="margin-top:16px;">
-              <label for="f-init-config">Cloud-init</label>
+              <label for="f-init-config">Configuration</label>
               <textarea id="f-init-config" class="cloud-init-input ${initExpanded ? 'pf-m-expanded' : ''}"
                 rows="${initExpanded ? 8 : 1}"
                 placeholder="Add cloud-init configuration"
-                aria-label="Cloud-init"
+                aria-label="Configuration"
                 aria-describedby="f-cloud-init-help">${String(initValue).replace(/</g, '&lt;')}</textarea>
               <p class="form-helper" id="f-cloud-init-help">
                 ${WIZARD_HELP.cloudInitSupported}
@@ -20611,7 +20611,7 @@
         }
 
         panel.innerHTML = `
-          <h3>Access &amp; Initial run</h3>
+          <h3>Access and initial run</h3>
           <p class="step-help">${windowsAccess
             ? WIZARD_HELP.accessWindows
             : WIZARD_HELP.accessLinux}</p>
@@ -20836,7 +20836,7 @@
           <div class="review-nebius">
             ${reviewNebiusSection('Details', 'deploy', `
               <div class="form-field" style="margin-top:0;">
-                <label for="f-name">Name <span class="req">*</span></label>
+                <label for="f-name">Virtual machine name <span class="req">*</span></label>
                 <div class="name-row">
                   <input type="text" id="f-name" value="${String(d.name || '').replace(/"/g, '&quot;')}" placeholder="Enter a name or click the refresh icon to generate one" />
                   <button type="button" class="icon-btn" id="f-regen" title="Generate unique virtual machine name" aria-label="Generate unique virtual machine name">
@@ -20995,7 +20995,7 @@
                   : reviewRow('Additional networks', 'None'))
                 : ''}
             `)}
-            ${reviewNebiusSection('Access & Initial run', 'access-init', `
+            ${reviewNebiusSection('Access and initial run', 'access-init', `
               ${windowsAccess
                 ? reviewRow('Access method', 'Password / RDP after create')
                 : reviewRow('SSH public key', sshVal)}
@@ -21419,7 +21419,7 @@
         { key: 'ci-details', label: 'Details' },
         { key: 'ci-access', label: 'Compute configuration' },
         { key: 'ci-storage', label: 'Storage' },
-        { key: 'ci-access-init', label: 'Access & Initial run' },
+        { key: 'ci-access-init', label: 'Access and initial run' },
         { key: 'ci-review', label: 'Review' },
       ];
       return steps.map((step, index) => ({ ...step, navNum: index + 1 }));
@@ -23276,7 +23276,7 @@
               <textarea id="ci-init-config" class="cloud-init-input ${initExpanded ? 'pf-m-expanded' : ''}"
                 rows="${initExpanded ? 8 : 1}"
                 placeholder="Add cloud-init configuration"
-                aria-label="Cloud-init"
+                aria-label="Configuration"
                 aria-describedby="${state.fieldErrors.ciInit ? 'err-ciInit' : 'ci-init-help'}">${String(initValue).replace(/</g, '&lt;')}</textarea>
               <p class="form-helper" id="ci-init-help">${textareaHelp}</p>
               ${providerFieldErrorHtml(state.fieldErrors.ciInit, 'err-ciInit')}
@@ -23326,7 +23326,7 @@
         }
 
         panel.innerHTML = `
-          <h3>Access &amp; Initial run</h3>
+          <h3>Access and initial run</h3>
           <p class="create-resource-wiz__help">${windowsCatalog
             ? WIZARD_HELP.accessCatalogWindows
             : WIZARD_HELP.accessCatalogLinux}</p>
@@ -23496,7 +23496,7 @@
               ${reviewRow('Boot storage tier', catalogGovValueHtml(bootTier ? esc(bootTier.name) : 'Not set', c.bootStorageTierAccess))}
               ${reviewRow('Additional disks', extraDisksRows)}
             `, 'ci-review')}
-            ${reviewNebiusSection('Access & Initial run', 'ci-access-init', `
+            ${reviewNebiusSection('Access and initial run', 'ci-access-init', `
               ${reviewRow(initLabel, catalogGovValueHtml(initReviewVal, c.initAccess))}
             `, 'ci-review')}
           </div>
@@ -24664,7 +24664,7 @@
                   ${catalogDetailHardwareSpecsHtml(item)}
                 </section>
                 <section class="ethan-detail-col" aria-labelledby="ci-access-title">
-                  <h3 class="ethan-detail-col__title" id="ci-access-title">Access &amp; Initial run</h3>
+                  <h3 class="ethan-detail-col__title" id="ci-access-title">Access and initial run</h3>
                   ${itField(
                     (item.guestOsFamily || '') === 'Microsoft Windows' ? 'Sysprep (Unattend.xml)' : 'Cloud-init',
                     catalogGovValueHtml(catalogOverviewInitHtml(item), catalogItemFieldAccess(item, 'initAccess', 'initLocked'))
