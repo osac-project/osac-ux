@@ -16086,7 +16086,7 @@
         actions = `<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-toggle="external">Attach external IP</button>`;
       }
 
-      const operationLabel = vm.externalIpCancelPending ? 'Canceling attachment' : retryScheduled ? 'Retry pending' : status === 'failed' ? 'Changes need attention' : status === 'detaching' ? (vmExternalIpRetryRunning(vm) ? 'Retrying detachment' : 'Detaching') : (vmExternalIpRetryRunning(vm) ? 'Retrying attachment' : 'Attaching');
+      const operationLabel = vm.externalIpCancelPending ? 'Canceling attachment' : retryScheduled ? 'Retry pending' : status === 'detaching' ? (vmExternalIpRetryRunning(vm) ? 'Retrying detachment' : 'Detaching') : (vmExternalIpRetryRunning(vm) ? 'Retrying attachment' : 'Attaching');
       const progressControl = status === 'attaching' || status === 'detaching' || retryScheduled
         ? `${status === 'attaching' || status === 'detaching' ? '<span class="vm-access-section__spinner" aria-hidden="true"></span>' : ''}<button type="button" class="vm-operation-trigger" id="vm-external-ip-progress" data-external-ip-progress aria-label="${operationLabel} external IP. Show operation details" aria-haspopup="dialog" aria-expanded="false" aria-controls="external-ip-progress-popover">${operationLabel}</button>`
         : '';
