@@ -12640,7 +12640,7 @@
       return String(q || '').trim();
     }
 
-    function emptyStateHtml({ title, body, icon = 'fa-cube', compact = false, panel = false }) {
+    function emptyStateHtml({ title, body, icon = 'fa-cube', compact = false, panel = false, actionHtml = '' }) {
       const safeTitle = String(title || '').replace(/</g, '&lt;');
       const safeBody = String(body || '').replace(/</g, '&lt;');
       const mods = `${compact ? ' tpl-empty--compact' : ''}${panel ? ' tpl-empty--panel' : ''}`;
@@ -12649,13 +12649,15 @@
           <div class="tpl-empty__icon" aria-hidden="true"><i class="fa-solid ${icon}"></i></div>
           <p class="tpl-empty__title">${safeTitle}</p>
           <p class="tpl-empty__body">${safeBody}</p>
+          ${actionHtml}
         </div>`;
     }
 
-    function emptyStateSearchHtml(resourceLabel, { compact = false, panel = false } = {}) {
+    function emptyStateSearchHtml(resourceLabel, { compact = false, panel = false, actionHtml = '' } = {}) {
       return emptyStateHtml({
         title: `No ${resourceLabel} match your search`,
         body: 'Try a different search term.',
+        actionHtml,
         compact,
         panel,
       });
@@ -19869,11 +19871,13 @@
         }
         const tplEmptyHtml = noTemplatesInProject
           ? emptyStateHtml({
-            title: 'No templates are available in this project.',
+            title: 'No templates are available in this project',
             body: 'Select a different project, or ask an administrator to add templates.',
           })
           : '';
-        const tplSearchEmptyHtml = noSearchMatches ? emptyStateSearchHtml('templates') + '<button type="button" class="pf-v6-c-button pf-m-link" id="tpl-clear-search">Clear search</button>' : '';
+        const tplSearchEmptyHtml = noSearchMatches ? emptyStateSearchHtml('templates', {
+          actionHtml: '<button type="button" class="pf-v6-c-button pf-m-link" id="tpl-clear-search">Clear search</button>',
+        }) : '';
         const tplCatalogHtml = noTemplatesInProject
           ? tplEmptyHtml
           : (noSearchMatches
