@@ -21444,7 +21444,6 @@
                 emptyNoun: 'USER_DATA secrets',
               })}
               ${d.cloudInitSecretId ? `<div style="margin-top:8px;"><button type="button" class="pf-v6-c-button pf-m-link pf-m-inline" id="f-ud-secret-clear">Clear selection</button></div>` : ''}
-              <p class="form-helper">${WIZARD_HELP.cloudInitSecret}</p>
             </div>
           `;
           initHtml = `
@@ -21881,7 +21880,7 @@
       controls.id = 'create-recovery-demo';
       controls.className = 'provisioning-demo-controls';
       controls.innerHTML = `<label for="create-recovery-scenario">Demo scenario — backend recovery proposals</label><select id="create-recovery-scenario">
-        ${Object.entries({ 'empty-project':'Empty project', 'no-results':'No search matches', validation:'Required name', duplicate:'Duplicate name', storage:'Editable storage', secret:'Selected cloud-init secret', 'secret-empty':'No cloud-init secrets', 'secret-unavailable':'Secret unavailable', 'create-failed':'Create failed', 'create-uncertain':'Create result unknown' }).map(([value,label])=>`<option value="${value}" ${value===scenario?'selected':''}>${label}</option>`).join('')}</select>`;
+        ${Object.entries({ 'empty-project':'Empty project', 'no-results':'No search matches', validation:'Required name', duplicate:'Duplicate name', storage:'Editable storage', 'secret-empty':'No cloud-init secrets', 'secret-unavailable':'Secret unavailable' }).map(([value,label])=>`<option value="${value}" ${value===scenario?'selected':''}>${label}</option>`).join('')}</select>`;
       document.getElementById('wiz-panel').prepend(controls);
       controls.querySelector('select').addEventListener('change', event => {
         readFields();
@@ -21895,27 +21894,6 @@
         if (scenario === 'secret-unavailable' && state.data.cloudInitSecretId === 'demo-missing-secret') { note.textContent = 'This secret is no longer available. Select another secret or enter a value.'; note.setAttribute('role','alert'); }
         if (note.textContent) panel.querySelector('#vm-ud-secret-select')?.after(note);
       }
-      if (key !== 'review') return;
-      const next = document.getElementById('wiz-next');
-      const phase = state.vmCreateRequest;
-      next.disabled = ['submitting', 'uncertain', 'checking'].includes(phase);
-      if (phase === 'submitting') next.textContent = 'Creating…';
-      if (phase === 'failed') next.textContent = 'Try again';
-      if (!phase) return;
-      const message = document.createElement('div');
-      message.className = 'pf-v6-c-alert pf-m-inline pf-m-' + (phase === 'failed' ? 'danger' : 'info');
-      message.setAttribute('role', phase === 'failed' ? 'alert' : 'status');
-      const text = phase === 'failed' ? 'Couldn’t create this VM. Your entries have been saved. Try again.'
-        : phase === 'uncertain' ? 'We couldn’t confirm whether the VM was created. Check its status before trying again.'
-        : phase === 'checking' ? 'Checking whether the VM was created…'
-        : phase === 'retry-confirmed' ? 'The VM was not created. You can try again.'
-        : 'Creating your virtual machine…';
-      message.innerHTML = `<div class="pf-v6-c-alert__title">${text}</div>${phase === 'uncertain' ? '<div class="pf-v6-c-alert__description"><button type="button" class="pf-v6-c-button pf-m-secondary" id="check-vm-creation">Check creation status</button></div>' : ''}`;
-      controls.after(message);
-      message.querySelector('button')?.addEventListener('click', () => {
-        state.vmCreateRequest = 'checking'; renderWizard();
-        setTimeout(() => { state.vmCreateRequest = 'retry-confirmed'; renderWizard(); }, 1200);
-      });
     }
 
     function initializeCreateRecoveryDemo() {
@@ -21928,9 +21906,8 @@
       d.catalogPreset = { fields: { image:'editable', compute:'editable', bootDisk:'editable' } };
       const image = CATALOG_DISK_IMAGE_OPTIONS.find(image => image.guestOs !== 'Microsoft Windows');
       if (image) applyDiskImageToForm(d, image.id);
-      state.vmCreateRequest = null;
       state.maxVisited = 6;
-      state.step = { 'empty-project':0, 'no-results':0, validation:1, duplicate:1, storage:3, secret:5, 'secret-empty':5, 'secret-unavailable':5, 'create-failed':6, 'create-uncertain':6 }[scenario] ?? 0;
+      state.step = { 'empty-project':0, 'no-results':0, validation:1, duplicate:1, storage:3, 'secret-empty':5, 'secret-unavailable':5 }[scenario] ?? 0;
       if (scenario === 'empty-project') d.templateId = null;
       if (scenario === 'no-results') { d.templateId = null; state.tplFilter = 'no-matching-template'; }
       if (scenario === 'validation') { d.name = ''; state.fieldErrors = { name:'Enter a name or generate one.' }; }
@@ -21949,7 +21926,6 @@
       readFields();
       const steps = stepsForType();
       const key = steps[state.step].key;
-      if (key === 'review' && state.vmCreateRequest === 'failed') state.vmCreateRequest = 'retry-confirmed';
 
       if (state.wizard === 'vm' && (key === 'access-init' || key === 'review') && isWindowsOs(state.data)) {
         if (!validateWindowsSysprepOrToast(state.data)) return;
@@ -22147,17 +22123,6 @@
       }
 
       if (state.step === steps.length - 1) {
-        const demo = new URLSearchParams(location.search).get('createRecovery');
-        if (['create-failed', 'create-uncertain'].includes(demo) && state.vmCreateRequest !== 'retry-confirmed') {
-          if (['submitting', 'uncertain', 'checking'].includes(state.vmCreateRequest)) return;
-          state.vmCreateRequest = 'submitting';
-          renderWizard();
-          setTimeout(() => {
-            state.vmCreateRequest = demo === 'create-uncertain' ? 'uncertain' : 'failed';
-            renderWizard();
-          }, 1200);
-          return;
-        }
         closeWizard();
         if (!VMS.find(v => v.name === state.data.name)) {
           const osMap = { rhel: 'RHEL', windows: 'Windows', fedora: 'Fedora', centos: 'CentOS', other: 'Other' };
