@@ -9133,13 +9133,15 @@
 
     function vmConfigurationLabelHtml(vm) {
       const ipStatus = vmExternalIpStatus(vm);
-      const failed = (!!vm.resizeFailure && !vm.resizeProgress && !vmResizeRetryScheduled(vm)) || (ipStatus === 'failed' && !vmExternalIpRetryScheduled(vm));
+      const failedCount = Number(!!vm.resizeFailure && !vm.resizeProgress && !vmResizeRetryScheduled(vm))
+        + Number(ipStatus === 'failed' && !vmExternalIpRetryScheduled(vm));
+      const failed = failedCount > 0;
       const applying = !!vm.resizeProgress || ipStatus === 'attaching' || ipStatus === 'detaching';
       const pending = !!vm.restartRequired?.changes?.length || vmResizeRetryScheduled(vm) || vmExternalIpRetryScheduled(vm);
       if (!failed && !applying && !pending) return '';
       const retrying = vmResizeRetryRunning(vm) || vmExternalIpRetryRunning(vm);
       const retryPending = vmResizeRetryScheduled(vm) || vmExternalIpRetryScheduled(vm);
-      const label = failed ? 'Changes need attention'
+      const label = failed ? `${failedCount} ${failedCount === 1 ? 'change' : 'changes'} failed`
         : retrying ? 'Retrying changes'
         : applying ? 'Changes in progress'
         : retryPending ? 'Retry pending'
