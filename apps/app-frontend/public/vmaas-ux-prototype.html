@@ -15243,7 +15243,7 @@
       const retry = Number(vm.externalIpRetryAttempt);
       const previousReason = scheduled ? vm.externalIpError : vmExternalIpRetryRunning(vm) ? vm.externalIpLastFailureReason : '';
       const failed = vmExternalIpStatus(vm) === 'failed' && !scheduled;
-      const action = vmExternalIpStatus(vm) === 'attaching'
+      const action = vmExternalIpStatus(vm) === 'attaching' || (scheduled && !vm.externalIpAttached)
         ? '<button type="button" class="pf-v6-c-button pf-m-link pf-m-small" data-ip-cancel-attach>Cancel attachment</button>'
         : failed
           ? '<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-retry-attach>Retry attachment</button>'
@@ -15383,9 +15383,10 @@
           e.preventDefault();
           e.stopPropagation();
           const vm = VMS.find(item => item.name === state.selectedVmName);
-          if (canEditConfig && vm && vmExternalIpStatus(vm) === 'attaching') {
+          if (canEditConfig && vm && (vmExternalIpStatus(vm) === 'attaching' || (vmExternalIpRetryScheduled(vm) && !vm.externalIpAttached))) {
             clearTimeout(vm._extIpAttachTimer);
             vm._extIpAttachTimer = null;
+            vm._extIpCompleteDemoStep = null;
             vm.externalIpStatus = 'none';
             vm.externalIpPending = '';
             vm.externalIpRetrying = false;
