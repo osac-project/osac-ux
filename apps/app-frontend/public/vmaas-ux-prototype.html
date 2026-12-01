@@ -11592,6 +11592,7 @@
       describedBy = '',
       hiddenInputId = '',
       emptyNoun = 'options',
+      emptyMessage = '',
       resourceNoun = 'instance type',
       footerHtml = '',
     }) {
@@ -11653,7 +11654,7 @@
                     </span>
                   </span>
                 </button>
-              `).join('') || emptyStateMenuSearchHtml(emptyNoun)}
+              `).join('') || (emptyMessage ? `<p class="pf-v6-u-p-md" role="status">${richSelectEsc(emptyMessage)}</p>` : emptyStateMenuSearchHtml(emptyNoun))}
             </div>
             ${footerHtml ? `<div class="rich-select__menu-footer">${footerHtml}</div>` : ''}
           </div>
@@ -11851,6 +11852,7 @@
         optionAttr,
         hiddenInputId,
         emptyNoun,
+        emptyMessage: type === 'USER_DATA' && options.length === 0 ? 'No cloud-init secrets are available in this project. Enter a value instead, or create a secret.' : '',
         stacked: true,
         options,
         footerHtml: createSecretFooterHtml(kind),
@@ -21879,19 +21881,13 @@
       controls.id = 'create-recovery-demo';
       controls.className = 'provisioning-demo-controls';
       controls.innerHTML = `<label for="create-recovery-scenario">Demo scenario — backend recovery proposals</label><select id="create-recovery-scenario">
-        ${Object.entries({ 'empty-project':'Empty project', 'no-results':'No search matches', validation:'Required name', duplicate:'Duplicate name', storage:'Editable storage', 'secret-empty':'No cloud-init secrets' }).map(([value,label])=>`<option value="${value}" ${value===scenario?'selected':''}>${label}</option>`).join('')}</select>`;
+        ${Object.entries({ 'empty-project':'Empty project', 'no-results':'No search matches', validation:'Required name', duplicate:'Duplicate name', storage:'Editable storage', 'secret-empty':'No cloud-init secrets available' }).map(([value,label])=>`<option value="${value}" ${value===scenario?'selected':''}>${label}</option>`).join('')}</select>`;
       document.getElementById('wiz-panel').prepend(controls);
       controls.querySelector('select').addEventListener('change', event => {
         readFields();
         const url = new URL(location.href); url.searchParams.set('createRecovery', event.target.value);
         location.assign(url.href);
       });
-      const panel = document.getElementById('wiz-panel');
-      if (key === 'access-init' && state.data.cloudInitSource === 'secret') {
-        const note = document.createElement('p'); note.className = 'pf-v6-u-mb-md';
-        if (scenario === 'secret-empty') note.textContent = 'No cloud-init secrets are available in this project. Enter a value instead, or create a secret.';
-        if (note.textContent) panel.querySelector('#vm-ud-secret-select')?.after(note);
-      }
     }
 
     function initializeCreateRecoveryDemo() {
