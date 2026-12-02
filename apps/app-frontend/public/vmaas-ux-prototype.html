@@ -12550,6 +12550,7 @@
     const powerDemoTimers = new Map();
 
     function isPowerOperationBusy(vm) {
+      if (new URLSearchParams(location.search).get('version') === '0.6' && ['starting','stopping','restarting'].includes(vm?.status)) return true;
       return !!vm?.powerDemo && (vm.powerDemo.endsWith('-pending') || vm.powerDemo.endsWith('-retrying') || ['starting','stopping','restarting'].includes(vm.powerDemo));
     }
 
@@ -12598,6 +12599,7 @@
         if (new URLSearchParams(location.search).get('version') === '0.6') return `<button type="button" class="status-link" data-status-popover="starting"${vmAttr} aria-haspopup="dialog" aria-expanded="false">${statusIcon('starting')}<span class="status-link__label">Starting</span></button>`;
         return `<span class="status-static">${statusIcon('starting')} Starting</span>`;
       }
+      if (new URLSearchParams(location.search).get('version') === '0.6' && ['stopping','restarting'].includes(s)) return `<button type="button" class="status-link" data-status-popover="${s}"${vmAttr} aria-haspopup="dialog" aria-expanded="false">${statusIcon('starting')}<span class="status-link__label">${s === 'stopping' ? 'Stopping' : 'Restarting'}</span></button>`;
       return `<button type="button" class="status-link" data-status-popover="stopped"${vmAttr} aria-haspopup="dialog" aria-expanded="false">${statusIcon('stopped')}<span class="status-link__label">Stopped</span></button>`;
     }
 
@@ -13319,6 +13321,7 @@
 
     function vmCardStatusPill(v) {
       if (v.powerDemo) return statusCell(v.status, v.name);
+      if (new URLSearchParams(location.search).get('version') === '0.6' && ['stopping','restarting'].includes(v.status)) return statusCell(v.status, v.name);
       if (v.provisioningFailed) return `<span class="vm-list-card__status-pill vm-list-card__status-pill--error" title="${escAttr(v.provisioningFailureMessage || 'Provisioning failed')}">${statusIcon('error')} Failed to provision</span>`;
       if (v.status === 'deleting') return '<span class="vm-list-card__status-pill vm-list-card__status-pill--starting">Deleting</span>';
       const meta = vmCardStatusMeta(v.status);
