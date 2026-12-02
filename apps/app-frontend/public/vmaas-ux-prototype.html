@@ -12502,10 +12502,23 @@
       </span>`;
     }
 
+    const POWER_DEMO_MODES = {
+      stopped: 'Stopped — click Start', running: 'Running — click Stop or Restart', paused: 'Paused',
+      'start-pending': 'Start requested', starting: 'Starting',
+      'start-retry-pending': 'Start retry scheduled', 'start-retrying': 'Start retry running',
+      'start-failed': 'Start failed', 'start-completed': 'Start completed',
+      'stop-pending': 'Stop requested', stopping: 'Stopping',
+      'stop-retry-pending': 'Stop retry scheduled', 'stop-retrying': 'Stop retry running',
+      'stop-failed': 'Stop failed', 'stop-completed': 'Stop completed',
+      'restart-pending': 'Restart requested', restarting: 'Restarting',
+      'restart-retry-pending': 'Restart retry scheduled', 'restart-retrying': 'Restart retry running',
+      'restart-failed': 'Restart failed', 'restart-completed': 'Restart completed',
+    };
+
     function powerDemoInfo(vm) {
       const mode = vm.powerDemo;
       const action = mode.startsWith('stop') ? 'Stop' : mode.startsWith('restart') ? 'Restart' : 'Start';
-      const stateLabel = {running:'Running',stopped:'Stopped',starting:'Starting',stopping:'Stopping',restarting:'Restarting'}[vm.status] || 'Running';
+      const stateLabel = {running:'Running',stopped:'Stopped',paused:'Paused',starting:'Starting',stopping:'Stopping',restarting:'Restarting',failed:'Failed',error:'Failed'}[vm.status] || vm.status;
       const failed = mode.endsWith('-failed');
       let description = `This VM is ${stateLabel.toLowerCase()}.`;
       if (mode === 'start-pending') description = 'Start requested. Waiting for the operation to begin. The VM is still stopped.';
@@ -12514,28 +12527,51 @@
       if (mode === 'restarting') description = 'The VM is restarting.';
       if (mode === 'start-retry-pending') description = 'The previous start attempt failed because resources were temporarily unavailable. Another attempt is scheduled. The VM is still stopped.';
       if (mode === 'start-retrying') description = 'The previous start attempt failed because resources were temporarily unavailable. Another attempt is in progress.';
+      if (mode === 'stop-pending') description = 'Stop requested. Waiting for the operation to begin. The VM is still running.';
+      if (mode === 'restart-pending') description = 'Restart requested. Waiting for the operation to begin. The VM is still running.';
+      if (mode === 'stop-retry-pending') description = 'The previous stop attempt did not complete. Another attempt is scheduled. The VM is still running.';
+      if (mode === 'restart-retry-pending') description = 'The previous restart attempt did not complete. Another attempt is scheduled. The VM is currently running.';
+      if (mode === 'stop-retrying') description = 'The previous stop attempt did not complete. Another attempt to stop the VM is in progress.';
+      if (mode === 'restart-retrying') description = 'The previous restart attempt did not complete. Another attempt to restart the VM is in progress.';
       if (failed) description = action === 'Start' ? 'The VM could not start because resources are unavailable. It is still stopped. No automatic retry is scheduled.' : action === 'Stop' ? 'The VM did not stop. It is still running. No automatic retry is scheduled.' : 'The restart did not complete. The VM is currently running. No automatic retry is scheduled.';
       if (mode === 'restart-completed') description = 'The VM restarted and is running.';
+      if (mode === 'start-completed') description = 'The VM started and is running.';
+      if (mode === 'stop-completed') description = 'The VM stopped.';
       return {action,stateLabel,failed,description};
     }
 
     function vmHeaderStatusBadge(vm) {
       if (new URLSearchParams(location.search).get('version') !== '0.6') return '';
       const label = vm.powerDemo ? powerDemoInfo(vm).stateLabel : ({running:'Running',stopped:'Stopped',paused:'Paused',starting:'Starting',stopping:'Stopping',restarting:'Restarting',deleting:'Deleting',failed:'Failed',error:'Failed',ErrorPvcNotFound:'Failed'}[vm.status] || vm.status);
-      return `<button type="button" class="pf-v6-c-label pf-m-grey pf-m-compact vm-header-status" data-status-popover="${vm.status}" data-status-vm="${vm.name}" aria-haspopup="dialog" aria-expanded="false"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__icon">${statusIcon(['stopping','restarting'].includes(vm.status) ? 'starting' : vm.status)}</span><span class="pf-v6-c-label__text">${label}</span></span></button>`;
+      const key = ['failed','error','ErrorPvcNotFound'].includes(vm.status) ? 'error' : vm.status;
+      return `<button type="button" class="pf-v6-c-label pf-m-grey pf-m-compact vm-header-status" data-status-popover="${key}" data-status-vm="${vm.name}" aria-haspopup="dialog" aria-expanded="false"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__icon">${statusIcon(['stopping','restarting'].includes(key) ? 'starting' : key)}</span><span class="pf-v6-c-label__text">${label}</span></span></button>`;
+    }
+
+    const powerDemoTimers = new Map();
+
+    function isPowerOperationBusy(vm) {
+      return !!vm?.powerDemo && (vm.powerDemo.endsWith('-pending') || vm.powerDemo.endsWith('-retrying') || ['starting','stopping','restarting'].includes(vm.powerDemo));
     }
 
     function setPowerDemoMode(vm, mode) {
+      clearTimeout(powerDemoTimers.get(vm.name));
+      powerDemoTimers.delete(vm.name);
       vm.powerDemo = mode;
-      vm.status = ['stopped','start-pending','start-retry-pending','start-failed'].includes(mode) ? 'stopped'
+      vm.status = ['stopped','stop-completed','start-pending','start-retry-pending','start-failed'].includes(mode) ? 'stopped'
         : ['starting','start-retrying'].includes(mode) ? 'starting'
-        : mode === 'stopping' ? 'stopping' : mode === 'restarting' ? 'restarting' : 'running';
+        : mode === 'paused' ? 'paused' : ['stopping','stop-retrying'].includes(mode) ? 'stopping' : ['restarting','restart-retrying'].includes(mode) ? 'restarting' : 'running';
       closeStatusPopover();
+      const next = {'start-pending':'starting','start-retry-pending':'start-retrying',starting:'start-completed','start-retrying':'start-completed','stop-pending':'stopping','stop-retry-pending':'stop-retrying',stopping:'stop-completed','stop-retrying':'stop-completed','restart-pending':'restarting','restart-retry-pending':'restart-retrying',restarting:'restart-completed','restart-retrying':'restart-completed'}[mode];
+      if (next) powerDemoTimers.set(vm.name, setTimeout(() => {
+        if (vm.powerDemo !== mode) return;
+        setPowerDemoMode(vm, next);
+        refreshVmStatusViews();
+      }, mode.endsWith('pending') ? 4000 : 8000));
     }
 
     function powerDemoControlsHtml(vm) {
       return `<div class="provisioning-demo-controls pf-v6-u-mb-md"><label for="power-demo-mode">Power action demo (simulated) </label><select id="power-demo-mode" onchange="setPowerDemoMode(VMS.find(v => v.name === 'vm-power-demo'), this.value); renderVmDetail();">
-        ${Object.entries({stopped:'Stopped — click Start',running:'Running — click Stop or Restart','start-pending':'Start requested',starting:'Starting','start-retry-pending':'Start retry scheduled','start-retrying':'Start retry running','start-failed':'Start failed',stopping:'Stopping','stop-failed':'Stop failed',restarting:'Restarting','restart-failed':'Restart failed','restart-completed':'Restart completed'}).map(([id,label])=>`<option value="${id}" ${vm.powerDemo===id?'selected':''}>${label}</option>`).join('')}
+        ${Object.entries(POWER_DEMO_MODES).map(([id,label])=>`<option value="${id}" ${vm.powerDemo===id?'selected':''}>${label}</option>`).join('')}
       </select></div>`;
     }
 
@@ -12544,7 +12580,7 @@
       if (vm?.powerDemo) {
         const info = powerDemoInfo(vm);
         const trigger = `<button type="button" class="status-link" data-status-popover="${s}" data-status-vm="${vmName}" aria-haspopup="dialog" aria-expanded="false">${statusIcon(['starting','stopping','restarting'].includes(s) ? 'starting' : s)}<span class="status-link__label">${info.stateLabel}</span></button>`;
-        return `<span class="vm-status-with-configuration">${trigger}${info.failed || ['start-pending','start-retry-pending'].includes(vm.powerDemo) ? `<button type="button" class="vm-configuration-label ${info.failed ? 'vm-configuration-label--failed' : ''}" data-status-popover="power-failure" data-status-vm="${vmName}" aria-haspopup="dialog" aria-expanded="false">${info.failed ? `${info.action} failed` : vm.powerDemo === 'start-pending' ? 'Start pending' : 'Retry scheduled'}</button>` : ''}</span>`;
+        return `<span class="vm-status-with-configuration">${trigger}${info.failed || vm.powerDemo.endsWith('-pending') ? `<button type="button" class="vm-configuration-label ${info.failed ? 'vm-configuration-label--failed' : ''}" data-status-popover="power-failure" data-status-vm="${vmName}" aria-haspopup="dialog" aria-expanded="false">${info.failed ? `${info.action} failed` : vm.powerDemo.endsWith('-retry-pending') ? 'Retry scheduled' : `${info.action} pending`}</button>` : ''}</span>`;
       }
       if (vm?.provisioningFailed) return `<span class="status-static" title="${escAttr(vm.provisioningFailureMessage || 'Provisioning failed')}">${statusIcon('error')} Failed to provision</span>`;
       if (s === 'deleting') return '<span class="status-static">Deleting</span>';
@@ -12625,10 +12661,11 @@
       document.getElementById('status-popover-title-text').textContent = copy.title;
       document.getElementById('status-popover-body').textContent = copy.body;
       const vm = VMS.find(vm => vm.name === trigger.dataset.statusVm);
+      if (new URLSearchParams(location.search).get('version') === '0.6' && key === 'error' && vm?.status !== 'ErrorPvcNotFound') document.getElementById('status-popover-body').textContent = 'The VM has reported a failure.';
       const demo = vm?.powerDemo ? powerDemoInfo(vm) : null;
       if (demo) {
-        document.getElementById('status-popover-title-text').textContent = demo.failed ? `${demo.action} failed` : vm.powerDemo === 'start-pending' ? 'Start pending' : vm.powerDemo === 'start-retry-pending' ? 'Retry scheduled' : vm.powerDemo === 'start-retrying' ? 'Retrying start' : demo.stateLabel;
-        document.getElementById('status-popover-body').innerHTML = `<p>${demo.description}</p>${vm.powerDemo === 'restart-completed' ? '<p class="pf-v6-u-mt-sm">Last successful restart: 2 Dec 2026, 10:15 (demo)</p>' : ''}`;
+        document.getElementById('status-popover-title-text').textContent = demo.failed ? `${demo.action} failed` : vm.powerDemo.endsWith('-retry-pending') ? `${demo.action} retry scheduled` : vm.powerDemo.endsWith('-pending') ? `${demo.action} pending` : vm.powerDemo.endsWith('-retrying') ? `Retrying ${demo.action.toLowerCase()}` : demo.stateLabel;
+        document.getElementById('status-popover-body').innerHTML = `<p>${demo.description}</p>`;
       }
       pop.querySelector('footer').hidden = !!demo;
       const prev = statusPopoverTrigger;
@@ -12894,6 +12931,10 @@
             { action: 'reset', label: 'Reset', desc: 'Hard power cycle on the virtual machine', disabled: true },
           ];
 
+      if (selected.some(isPowerOperationBusy)) items.forEach(item => {
+        item.disabled = true;
+        item.desc = 'A selected VM has a power operation pending or in progress';
+      });
       list.innerHTML = items.map(it => `
         <li class="pf-v6-c-menu__list-item${it.disabled ? ' pf-m-disabled' : ''}" role="none">
           <button class="pf-v6-c-menu__item" type="button" role="menuitem" data-action="${it.action}" ${it.disabled ? 'disabled' : ''}>
@@ -12934,13 +12975,14 @@
       });
 
       // Delete — blocked while any selected virtual machine is running
-      const deleteBlocked = !selected.length || someRunning;
+      const deleteBlocked = !selected.length || someRunning || selected.some(isPowerOperationBusy);
       let deleteDesc = '';
       if (someRunning) {
         deleteDesc = single
           ? 'The virtual machine is running'
           : 'Some virtual machines are running';
       }
+      if (selected.some(isPowerOperationBusy)) deleteDesc = 'A selected VM has a power operation pending or in progress';
       setActionItemState('vm-action-delete-item', 'vm-action-delete-btn', 'vm-action-delete-desc', {
         disabled: deleteBlocked,
         description: deleteDesc,
@@ -13072,6 +13114,7 @@
       if (!list) return;
       const running = !!vm && isVmRunning(vm);
       const paused = !!vm && vm.status === 'paused';
+      const busy = isPowerOperationBusy(vm);
       const items = running
         ? [
             { action: 'stop', label: 'Stop' },
@@ -13093,6 +13136,10 @@
             { action: 'restart', label: 'Restart', desc: 'Shut down and reboot the virtual machine', disabled: true },
             { action: 'reset', label: 'Reset', desc: 'Hard power cycle on the virtual machine', disabled: true },
           ];
+      if (busy) items.forEach(item => {
+        item.disabled = true;
+        item.desc = 'A power operation is already pending or in progress';
+      });
       list.innerHTML = items.map(it => `
         <li class="pf-v6-c-menu__list-item${it.disabled ? ' pf-m-disabled' : ''}" role="none">
           <button class="pf-v6-c-menu__item" type="button" role="menuitem" data-action="${it.action}" ${it.disabled ? 'disabled' : ''}>
@@ -13114,9 +13161,9 @@
       });
 
       setActionItemState('vm-kebab-delete-item', 'vm-kebab-delete-btn', 'vm-kebab-delete-desc', {
-        disabled: running,
-        description: running ? 'The virtual machine is running' : '',
-        hideDesc: !running,
+        disabled: running || isPowerOperationBusy(vm),
+        description: isPowerOperationBusy(vm) ? 'A power operation is already pending or in progress' : running ? 'The virtual machine is running' : '',
+        hideDesc: !running && !isPowerOperationBusy(vm),
       });
     }
 
@@ -17381,6 +17428,8 @@
         renderVmDetail();
       }
       renderVms(state.vmFilter);
+      const menuVm = VMS.find(vm => vm.name === state.kebabVmName && vm.powerDemo);
+      if (menuVm) syncVmKebabActions(menuVm);
     }
 
     function setVmStatus(name, status) {
@@ -17392,15 +17441,15 @@
 
     function applyVmPowerAction(action, name = state.selectedVmName, { restartConfirmed = false } = {}) {
       const demoVm = VMS.find(vm => vm.name === name && vm.powerDemo);
+      if (isPowerOperationBusy(demoVm)) return;
       if (demoVm && ['start','stop','restart'].includes(action)) {
-        if (!getActiveRole().canPower || ['start-pending','start-retry-pending','start-retrying','starting','stopping','restarting'].includes(demoVm.powerDemo)) return;
+        if (!getActiveRole().canPower) return;
         if (action === 'start' ? demoVm.status !== 'stopped' : !['running','paused'].includes(demoVm.status)) return;
         if (action === 'restart' && !restartConfirmed) {
           openRestartVmModal(demoVm);
           return;
         }
-        demoVm.powerDemo = {start:'starting',stop:'stopping',restart:'restarting'}[action];
-        demoVm.status = demoVm.powerDemo;
+        setPowerDemoMode(demoVm, {start:'starting',stop:'stopping',restart:'restarting'}[action]);
         refreshVmStatusViews();
         return;
       }
@@ -17427,6 +17476,7 @@
       }
       if (action === 'pause') {
         if (vm.status !== 'running') return;
+        if (vm.powerDemo) vm.powerDemo = 'paused';
         setVmStatus(name, 'paused');
         refreshVmStatusViews();
         toast(`Paused “${label}”.`, 'success');
@@ -17913,7 +17963,7 @@
       state.vmDetailTab = 'overview';
       const running = v.status === 'running';
       const paused = v.status === 'paused';
-      const starting = v.status === 'starting' || (!!v.powerDemo && ['start-pending','start-retry-pending','stopping','restarting'].includes(v.powerDemo));
+      const starting = v.status === 'starting' || isPowerOperationBusy(v);
       const deleting = v.status === 'deleting';
       const canStop = (running || paused) && !starting;
       const canRestart = (running || paused) && !starting;
@@ -27173,7 +27223,7 @@
       if (params.has('catalogBadgePreview')) setView('templates');
       if (params.has('powerDemo') && params.get('version') === '0.6') {
         const vm = VMS.find(vm => vm.name === 'vm-power-demo');
-        const allowed = ['stopped','running','start-pending','starting','start-retry-pending','start-retrying','start-failed','stopping','stop-failed','restarting','restart-failed','restart-completed'];
+        const allowed = Object.keys(POWER_DEMO_MODES);
         setPowerDemoMode(vm, allowed.includes(params.get('powerDemo')) ? params.get('powerDemo') : 'stopped');
         openVmDetail(vm.name, 'overview');
       } else if (createParam === '1' || viewParam === 'create') {
