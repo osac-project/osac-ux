@@ -1535,6 +1535,13 @@
       flex: 1 1 280px;
       min-width: 0;
     }
+    .ethan-detail-header--vm .ethan-detail-header__main:has(.vm-header-status) {
+      flex-basis: 440px;
+    }
+    .vm-header-status {
+      flex-shrink: 0;
+      font-weight: var(--pf-t--global--font--weight--body--default, 400);
+    }
     .ethan-detail-header--vm .ethan-detail-header__actions {
       margin-left: auto;
       align-self: flex-start;
@@ -12512,6 +12519,12 @@
       return {action,stateLabel,failed,description};
     }
 
+    function vmHeaderStatusBadge(vm) {
+      if (new URLSearchParams(location.search).get('version') !== '0.6') return '';
+      const label = vm.powerDemo ? powerDemoInfo(vm).stateLabel : ({running:'Running',stopped:'Stopped',paused:'Paused',starting:'Starting',stopping:'Stopping',restarting:'Restarting',deleting:'Deleting',failed:'Failed',error:'Failed',ErrorPvcNotFound:'Failed'}[vm.status] || vm.status);
+      return `<button type="button" class="pf-v6-c-label pf-m-grey pf-m-compact vm-header-status" data-status-popover="${vm.status}" data-status-vm="${vm.name}" aria-haspopup="dialog" aria-expanded="false"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__icon">${statusIcon(['stopping','restarting'].includes(vm.status) ? 'starting' : vm.status)}</span><span class="pf-v6-c-label__text">${label}</span></span></button>`;
+    }
+
     function setPowerDemoMode(vm, mode) {
       vm.powerDemo = mode;
       vm.status = ['stopped','start-pending','start-retry-pending','start-failed'].includes(mode) ? 'stopped'
@@ -12546,12 +12559,29 @@
         return `<button type="button" class="status-link" data-status-popover="error"${vmAttr} aria-haspopup="dialog" aria-expanded="false">${statusIcon('error')}<span class="status-link__label">Failed</span></button>`;
       }
       if (s === 'starting') {
+        if (new URLSearchParams(location.search).get('version') === '0.6') return `<button type="button" class="status-link" data-status-popover="starting"${vmAttr} aria-haspopup="dialog" aria-expanded="false">${statusIcon('starting')}<span class="status-link__label">Starting</span></button>`;
         return `<span class="status-static">${statusIcon('starting')} Starting</span>`;
       }
       return `<button type="button" class="status-link" data-status-popover="stopped"${vmAttr} aria-haspopup="dialog" aria-expanded="false">${statusIcon('stopped')}<span class="status-link__label">Stopped</span></button>`;
     }
 
     const STATUS_POPOVER_COPY = {
+      starting: {
+        title: 'Starting',
+        body: 'The VM is starting.',
+      },
+      stopping: {
+        title: 'Stopping',
+        body: 'The VM is stopping.',
+      },
+      restarting: {
+        title: 'Restarting',
+        body: 'The VM is restarting.',
+      },
+      deleting: {
+        title: 'Deleting',
+        body: 'The VM is being deleted. Its displayed details may be out of date.',
+      },
       running: {
         title: 'Running',
         body: 'Virtual machine is currently Running',
@@ -13245,7 +13275,7 @@
       if (v.provisioningFailed) return `<span class="vm-list-card__status-pill vm-list-card__status-pill--error" title="${escAttr(v.provisioningFailureMessage || 'Provisioning failed')}">${statusIcon('error')} Failed to provision</span>`;
       if (v.status === 'deleting') return '<span class="vm-list-card__status-pill vm-list-card__status-pill--starting">Deleting</span>';
       const meta = vmCardStatusMeta(v.status);
-      const interactive = meta.key !== 'starting';
+      const interactive = meta.key !== 'starting' || new URLSearchParams(location.search).get('version') === '0.6';
       if (!interactive) {
         return `<span class="vm-list-card__status-pill vm-list-card__status-pill--${meta.mod}">${statusIcon(meta.key)} ${meta.label}</span>`;
       }
@@ -18012,10 +18042,7 @@
             <div class="ethan-detail-header__title-row">
               <span class="catalog-detail-header__icon" aria-hidden="true"><i class="pf-v6-pficon-virtual-machine"></i></span>
               <div>
-                <div class="pf-v6-l-flex pf-m-align-items-center">
-                  <h2 class="ethan-detail-header__title pf-v6-c-title pf-m-2xl pf-m-page-title" tabindex="-1">${v.name}</h2>
-                  ${v.powerDemo ? statusCell(v.status, v.name) : ''}
-                </div>
+                <h2 class="ethan-detail-header__title pf-v6-c-title pf-m-2xl pf-m-page-title" tabindex="-1">${v.name}${vmHeaderStatusBadge(v)}</h2>
                 <p class="ethan-detail-header__subtitle">Review configuration, networking, and storage for this VM</p>
                   </div>
                 </div>
