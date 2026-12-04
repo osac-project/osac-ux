@@ -167,8 +167,31 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
   width: 100%;
 }
 .vm-v2-hardware {
-  margin: 0;
+  margin: 0 0 0 var(--pf-t--global--spacer--lg);
   padding-block: var(--pf-t--global--spacer--sm);
+}
+.vm-v2-editable-value {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pf-t--global--spacer--sm);
+}
+.vm-v2-editable-value > pre {
+  flex: 1;
+  min-width: 0;
+}
+.vm-v2-editable-value > .vm-edit-inline {
+  flex-shrink: 0;
+  margin: 0;
+}
+.vm-v2-storage-divider {
+  margin-block: var(--pf-t--global--spacer--md);
+}
+.vm-v2-card[data-vm-v2-card='storage'] .overview-table--storage tbody td {
+  padding-block: var(--pf-t--global--spacer--xs);
+}
+.vm-v2-menu-caret {
+  display: inline-block;
+  transform: rotate(-90deg);
 }
 .vm-v2-hardware strong {
   font-weight: var(--pf-t--global--font--weight--body--bold);
@@ -226,6 +249,39 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
 .vm-v2-form textarea,
 .vm-v2-form select {
   width: 100%;
+}
+.vm-v2-form input[type='radio'] {
+  width: auto;
+}
+.vm-v2-form [hidden] {
+  display: none !important;
+}
+#snapshot-overlay .vm-v2-disks-toggle {
+  display: inline-flex;
+  width: fit-content;
+  align-self: flex-start;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--pf-t--global--spacer--sm);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  color: var(--pf-t--global--text--color--regular);
+  font-weight: var(--pf-t--global--font--weight--body--default);
+}
+#snapshot-overlay .vm-v2-disks-toggle:focus-visible {
+  outline: var(--pf-t--global--border--width--regular) solid
+    var(--pf-t--global--border--color--brand--default);
+  outline-offset: var(--pf-t--global--spacer--xs);
+}
+.vm-v2-disks-toggle[aria-expanded='false'] .vm-v2-icon {
+  transform: rotate(-90deg);
+}
+.vm-v2-snapshot-disks [hidden] {
+  display: none !important;
 }
 .vm-v2-form .pf-v6-c-form-control > input,
 .vm-v2-form .pf-v6-c-form-control > textarea {
