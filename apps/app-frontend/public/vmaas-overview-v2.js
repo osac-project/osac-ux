@@ -1,0 +1,655 @@
+/* OSAC-55 exploration. The existing 0.4–0.6 screens do not execute this module. */
+(() => {
+  const enabled = new URLSearchParams(location.search).get('version') === 'overview-v2';
+  if (!enabled) return;
+  document.body.dataset.vmOverviewV2 = '';
+
+  const collapsedCards = new Map();
+  const selectedTabs = new Map();
+  let snapshotVmName = null;
+  let snapshotTrigger = null;
+  let cardMenuTrigger = null;
+  const escape = (value) =>
+    String(value ?? '').replace(
+      /[&<>"']/g,
+      (character) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character],
+    );
+  const icon = (name, className = 'vm-v2-icon') =>
+    `<img class="${className}" src="assets/overview-v2/${name}.svg" alt="" />`;
+  const selectUtilities = document
+    .getElementById('version-select')
+    .parentElement.querySelector('.pf-v6-c-form-control__utilities').outerHTML;
+  const button = (label, callback, className = 'pf-v6-c-button pf-m-secondary pf-m-small') => {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.className = className;
+    element.textContent = label;
+    element.addEventListener('click', callback);
+    return element;
+  };
+  const snapshotAllowed = (vm) =>
+    !!getActiveRole().canPower &&
+    vm.status !== 'deleting' &&
+    !['starting', 'stopping', 'restarting'].includes(vm.status) &&
+    !isPowerOperationBusy(vm);
+  const snapshotDisabledReason = (vm) =>
+    !getActiveRole().canPower
+      ? 'You do not have permission to take snapshots'
+      : vm.status === 'deleting'
+        ? 'Snapshots are unavailable while the VM is being deleted'
+        : 'Wait for the current power operation to finish';
+  const dateLabel = (timestamp) =>
+    new Date(timestamp).toLocaleString('en-GB', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Europe/Zurich',
+    });
+
+  const card = (vm, key, title, nodes, action) => {
+    const section = document.createElement('section');
+    section.className = 'pf-v6-c-card vm-v2-card';
+    section.dataset.vmV2Card = key;
+    section.setAttribute('aria-labelledby', `vm-v2-${key}-title`);
+    const collapsedKey = `${vm.name}:${key}`;
+    const expanded = !collapsedCards.get(collapsedKey);
+    section.innerHTML = `<div class="pf-v6-c-card__header"><h3 class="vm-v2-card__title" id="vm-v2-${key}-title"><button type="button" class="pf-v6-c-button pf-m-plain vm-v2-card__toggle" aria-expanded="${expanded}" aria-controls="vm-v2-${key}-body">${icon('caret', 'vm-v2-caret')}<span>${title}</span></button></h3><div class="vm-v2-card__actions"></div></div><div class="pf-v6-c-card__body" id="vm-v2-${key}-body" ${expanded ? '' : 'hidden'}></div>`;
+    const content = section.querySelector('.pf-v6-c-card__body');
+    nodes.forEach((node) => {
+      if (node) content.append(node);
+    });
+    if (action) section.querySelector('.vm-v2-card__actions').append(action);
+    section.querySelector('.vm-v2-card__toggle').addEventListener('click', (event) => {
+      const open = event.currentTarget.getAttribute('aria-expanded') !== 'true';
+      event.currentTarget.setAttribute('aria-expanded', String(open));
+      content.hidden = !open;
+      collapsedCards.set(collapsedKey, !open);
+    });
+    return section;
+  };
+
+  const closeCardMenu = () => {
+    document.getElementById('vm-v2-card-menu')?.remove();
+    cardMenuTrigger?.setAttribute('aria-expanded', 'false');
+    cardMenuTrigger = null;
+  };
+  const showCardMenu = (trigger, actions) => {
+    const wasOpen = cardMenuTrigger === trigger;
+    closeCardMenu();
+    if (wasOpen) return;
+    cardMenuTrigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    const menu = document.createElement('div');
+    menu.id = 'vm-v2-card-menu';
+    menu.className = 'pf-v6-c-menu vm-v2-menu';
+    menu.setAttribute('aria-label', trigger.getAttribute('aria-label'));
+    menu.innerHTML =
+      '<div class="pf-v6-c-menu__content"><ul class="pf-v6-c-menu__list" role="menu"></ul></div>';
+    actions.forEach((action) => {
+      const row = document.createElement('li');
+      row.className = 'pf-v6-c-menu__list-item';
+      row.setAttribute('role', 'none');
+      const item = button(
+        action.label,
+        () => {
+          if (action.disabled) return;
+          if (action.children) {
+            menu.querySelector('.vm-v2-submenu')?.remove();
+            const submenu = document.createElement('div');
+            submenu.className = 'pf-v6-c-menu vm-v2-submenu';
+            submenu.setAttribute('role', 'menu');
+            submenu.setAttribute('aria-label', 'Control');
+            action.children.forEach((child) => {
+              const childButton = button(
+                child.label,
+                () => {
+                  closeCardMenu();
+                  child.run();
+                },
+                'pf-v6-c-menu__item',
+              );
+              childButton.setAttribute('role', 'menuitem');
+              childButton.disabled = !!child.disabled;
+              if (child.reason) childButton.title = child.reason;
+              submenu.append(childButton);
+            });
+            row.append(submenu);
+            if (submenu.getBoundingClientRect().right > innerWidth - 8)
+              submenu.classList.add('pf-m-left');
+            item.setAttribute('aria-expanded', 'true');
+            submenu.querySelector('button:not(:disabled)')?.focus();
+            return;
+          }
+          closeCardMenu();
+          action.run();
+        },
+        'pf-v6-c-menu__item',
+      );
+      item.setAttribute('role', 'menuitem');
+      if (action.children) {
+        item.setAttribute('aria-haspopup', 'menu');
+        item.setAttribute('aria-expanded', 'false');
+        item.insertAdjacentHTML(
+          'beforeend',
+          ' <i class="fa-solid fa-angle-right" aria-hidden="true"></i>',
+        );
+      }
+      item.disabled = !!action.disabled;
+      if (action.reason) item.title = action.reason;
+      row.append(item);
+      menu.querySelector('ul').append(row);
+    });
+    document.body.append(menu);
+    const bounds = trigger.getBoundingClientRect();
+    // Position values depend on the clicked element and viewport.
+    menu.style.left = `${Math.max(8, Math.min(bounds.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.min(bounds.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
+    menu.querySelector('button:not(:disabled)')?.focus();
+    menu.addEventListener('keydown', (event) => {
+      if (
+        event.key === 'ArrowRight' &&
+        document.activeElement.getAttribute('aria-haspopup') === 'menu'
+      ) {
+        event.preventDefault();
+        document.activeElement.click();
+        return;
+      }
+      const submenu = document.activeElement.closest('.vm-v2-submenu');
+      if (event.key === 'ArrowLeft' && submenu) {
+        event.preventDefault();
+        const parent = submenu.parentElement.querySelector('button');
+        submenu.remove();
+        parent.setAttribute('aria-expanded', 'false');
+        parent.focus();
+        return;
+      }
+      const items = [...(submenu || menu).querySelectorAll('button:not(:disabled)')].filter(
+        (item) => submenu || !item.closest('.vm-v2-submenu'),
+      );
+      const current = items.indexOf(document.activeElement);
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault();
+        items[
+          event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? items.length - 1
+              : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+        ]?.focus();
+      }
+    });
+  };
+  const cardKebab = (name, actions) => {
+    const trigger = button(
+      '',
+      (event) => showCardMenu(event.currentTarget, actions()),
+      'pf-v6-c-button pf-m-plain',
+    );
+    trigger.innerHTML = icon('kebab');
+    trigger.setAttribute('aria-label', `Actions for ${name}`);
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    return trigger;
+  };
+
+  const snapshotDisks = (vm) => {
+    const enriched = enrichVm(vm);
+    const source = enriched.disks?.length ? enriched.disks : [];
+    return source.map((disk, index) => {
+      const detail = normalizeDisk(disk);
+      const excluded = disk.snapshotSupported === false || /cloud.?init|sysprep/i.test(detail.name);
+      const label =
+        detail.bootable || /rootdisk/i.test(detail.name)
+          ? 'Boot disk'
+          : excluded
+            ? detail.name
+            : `Additional disk ${source.slice(0, index + 1).filter((item) => !normalizeDisk(item).bootable).length}`;
+      return {
+        label,
+        supported: !excluded,
+        reason: disk.snapshotUnsupportedReason || 'Snapshots are not supported for this disk type.',
+        size: typeof disk.size === 'number' ? `${disk.size} ${disk.unit || 'GiB'}` : '',
+      };
+    });
+  };
+
+  const snapshotsFor = (vm) => {
+    const canonical = VMS.find((item) => item.name === vm.name) || vm;
+    if (!Array.isArray(canonical.snapshots))
+      canonical.snapshots = [
+        {
+          name: `${vm.name}-snapshot-20261203-121154`,
+          created: Date.parse('2026-12-03T11:11:54Z'),
+          status: 'Succeeded',
+          description: 'Before configuration changes',
+          disks: snapshotDisks(vm).filter((disk) => disk.supported),
+        },
+        {
+          name: `${vm.name}-snapshot-20261203-121155`,
+          created: Date.parse('2026-12-03T11:11:55Z'),
+          status: 'Succeeded',
+          description: 'Before an application update',
+          disks: snapshotDisks(vm).filter((disk) => disk.supported),
+        },
+      ];
+    return canonical.snapshots;
+  };
+  const renderSnapshotRows = (vm) => {
+    const body = document.getElementById('vm-v2-snapshot-rows');
+    if (!body || body.dataset.vm !== vm.name) return;
+    const snapshots = snapshotsFor(vm);
+    body.innerHTML = snapshots.length
+      ? snapshots
+          .map(
+            (snapshot, index) =>
+              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}</td></tr>`,
+          )
+          .join('')
+      : '<tr><td colspan="3" class="vm-v2-snapshot-empty">No snapshots yet</td></tr>';
+    body
+      .querySelectorAll('[data-snapshot-details]')
+      .forEach((trigger) =>
+        trigger.addEventListener('click', () =>
+          openSnapshotDetails(vm, snapshots[Number(trigger.dataset.snapshotDetails)], trigger),
+        ),
+      );
+  };
+  const snapshotSection = (vm) => {
+    const take = button('Take snapshot', (event) =>
+      openSnapshotModal(vm.name, event.currentTarget),
+    );
+    take.disabled = !snapshotAllowed(vm);
+    if (take.disabled) take.title = snapshotDisabledReason(vm);
+    take.dataset.takeSnapshot = vm.name;
+    const table = document.createElement('div');
+    table.className = 'vm-overview__table-wrap';
+    table.innerHTML = `<table class="overview-table" aria-label="Snapshots"><thead><tr><th scope="col">Snapshot name</th><th scope="col">Created</th><th scope="col">Status</th></tr></thead><tbody id="vm-v2-snapshot-rows" data-vm="${escape(vm.name)}"></tbody></table>`;
+    return card(vm, 'snapshots', 'Snapshots', [table], take);
+  };
+
+  const ensureDialog = () => {
+    if (document.getElementById('snapshot-overlay')) return;
+    const overlay = document.createElement('div');
+    overlay.id = 'snapshot-overlay';
+    overlay.className = 'pf-v6-c-backdrop vm-v2-dialog-backdrop';
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.innerHTML =
+      '<div class="pf-v6-c-modal-box pf-m-md" role="dialog" aria-modal="true" aria-labelledby="snapshot-modal-title"><div class="pf-v6-c-modal-box__close"><button type="button" class="pf-v6-c-button pf-m-plain" id="snapshot-close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><header class="pf-v6-c-modal-box__header"><h2 class="pf-v6-c-modal-box__title" id="snapshot-modal-title">Take snapshot</h2></header><div class="pf-v6-c-modal-box__body" id="snapshot-modal-body"></div><footer class="pf-v6-c-modal-box__footer" id="snapshot-modal-footer"></footer></div>';
+    document.body.append(overlay);
+    document.getElementById('snapshot-close').addEventListener('click', closeSnapshotModal);
+  };
+  const closeSnapshotModal = () => {
+    const overlay = document.getElementById('snapshot-overlay');
+    overlay?.classList.remove('pf-m-open');
+    overlay?.setAttribute('aria-hidden', 'true');
+    releaseVmDialogFocus('snapshot-overlay');
+    snapshotVmName = null;
+  };
+  const showDialog = (title, html, trigger) => {
+    ensureDialog();
+    snapshotTrigger = trigger || document.activeElement;
+    document.getElementById('snapshot-modal-title').textContent = title;
+    document.getElementById('snapshot-modal-body').innerHTML = html;
+    document.getElementById('snapshot-modal-footer').replaceChildren();
+    const overlay = document.getElementById('snapshot-overlay');
+    overlay.classList.add('pf-m-open');
+    overlay.setAttribute('aria-hidden', 'false');
+  };
+  const startDialogFocus = (selector) =>
+    containVmDialogFocus('snapshot-overlay', selector, closeSnapshotModal, () =>
+      snapshotTrigger?.isConnected ? snapshotTrigger : document.querySelector('#vm-detail-root h2'),
+    );
+
+  const openSnapshotDetails = (vm, snapshot, trigger) => {
+    showDialog(
+      'Snapshot details',
+      `<dl class="pf-v6-c-description-list"><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Name</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.name)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Status</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.status)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Description</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.description || 'Not provided')}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Included disks</dt><dd class="pf-v6-c-description-list__description">${(snapshot.disks || []).map((disk) => escape(disk.label)).join(', ') || 'None'}</dd></div></dl>`,
+      trigger,
+    );
+    document
+      .getElementById('snapshot-modal-footer')
+      .append(button('Close', closeSnapshotModal, 'pf-v6-c-button pf-m-link'));
+    startDialogFocus('#snapshot-close');
+  };
+
+  const validateSnapshot = (vm) => {
+    const input = document.getElementById('snapshot-name');
+    const name = input.value.trim();
+    const message = !name
+      ? 'Enter a snapshot name.'
+      : name.length > 253 ||
+          !/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*$/.test(name)
+        ? 'Use lowercase letters, numbers, hyphens or periods. Start and end with a letter or number.'
+        : snapshotsFor(vm).some((snapshot) => snapshot.name === name)
+          ? 'A snapshot with this name already exists. Enter a different name.'
+          : '';
+    document.getElementById('snapshot-name-error').textContent = message;
+    input.setAttribute('aria-invalid', String(!!message));
+    const deadline = document.getElementById('snapshot-deadline');
+    const invalidDeadline =
+      deadline &&
+      deadline.value !== '' &&
+      (!Number.isFinite(Number(deadline.value)) ||
+        Number(deadline.value) <= 0 ||
+        !Number.isInteger(Number(deadline.value)));
+    if (deadline) deadline.setAttribute('aria-invalid', String(!!invalidDeadline));
+    document.getElementById('snapshot-deadline-error').textContent = invalidDeadline
+      ? 'Enter a whole number greater than 0.'
+      : '';
+    if (message || invalidDeadline) {
+      (message ? input : deadline).focus();
+      return false;
+    }
+    return true;
+  };
+  const saveSnapshot = () => {
+    const vm = VMS.find((item) => item.name === snapshotVmName);
+    if (!vm || !snapshotAllowed(vm) || !validateSnapshot(vm)) return;
+    const snapshot = {
+      name: document.getElementById('snapshot-name').value.trim(),
+      description: document.getElementById('snapshot-description').value.trim(),
+      created: Date.now(),
+      status: 'In progress',
+      disks: snapshotDisks(vm).filter((disk) => disk.supported),
+    };
+    const deadline = document.getElementById('snapshot-deadline').value;
+    if (deadline)
+      snapshot.deadlineSeconds =
+        Number(deadline) * Number(document.getElementById('snapshot-deadline-unit').value);
+    snapshotsFor(vm).unshift(snapshot);
+    closeSnapshotModal();
+    renderSnapshotRows(vm);
+    toast('Snapshot creation started.');
+    setTimeout(() => {
+      snapshot.status = 'Succeeded';
+      renderSnapshotRows(vm);
+      toast(`Snapshot “${snapshot.name}” created.`, 'success');
+    }, 4000);
+  };
+  const openSnapshotModal = (name, trigger) => {
+    const vm = VMS.find((item) => item.name === name);
+    if (!vm || !snapshotAllowed(vm)) return;
+    closeCardMenu();
+    closeVmKebabMenu();
+    const disks = snapshotDisks(vm);
+    const included = disks.filter((disk) => disk.supported);
+    const excluded = disks.filter((disk) => !disk.supported);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    const baseName = `${vm.name.slice(0, 210)}-snapshot-${stamp}`;
+    let proposedName = baseName;
+    for (
+      let suffix = 2;
+      snapshotsFor(vm).some((snapshot) => snapshot.name === proposedName);
+      suffix++
+    )
+      proposedName = `${baseName}-${suffix}`;
+    showDialog(
+      'Take snapshot',
+      `<div class="vm-v2-form">${vm.status === 'running' ? '<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM</h3></div>' : ''}<div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-name">Name <span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></label><span class="pf-v6-c-form-control"><input id="snapshot-name" required aria-describedby="snapshot-name-error" value="${escape(proposedName)}" /></span><div class="vm-v2-error" id="snapshot-name-error" aria-live="polite"></div></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-description">Description</label><span class="pf-v6-c-form-control"><textarea id="snapshot-description" rows="3"></textarea></span></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-deadline">Deadline</label><div class="vm-v2-deadline"><span class="pf-v6-c-form-control"><input id="snapshot-deadline" type="number" min="1" step="1" aria-describedby="snapshot-deadline-error" /></span><span class="pf-v6-c-form-control"><select id="snapshot-deadline-unit" aria-label="Deadline unit"><option value="1">Seconds (s)</option><option value="60">Minutes (min)</option><option value="3600">Hours (h)</option></select>${selectUtilities}</span></div><div class="vm-v2-error" id="snapshot-deadline-error" aria-live="polite"></div></div>${included.length ? `<details open><summary>Disks included in this snapshot (${included.length})</summary><ul class="vm-v2-disk-list">${included.map((disk) => `<li>${escape(disk.label)}${disk.size ? ` — ${escape(disk.size)}` : ''}</li>`).join('')}</ul></details>` : '<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">No disks included in this snapshot</h3></div>'}${excluded.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Some disks won’t be included</h3><div class="pf-v6-c-alert__description"><ul class="pf-v6-c-list">${excluded.map((disk) => `<li><strong>${escape(disk.label)}</strong> — ${escape(disk.reason)}</li>`).join('')}</ul></div></div>` : ''}</div>`,
+      trigger,
+    );
+    snapshotVmName = name;
+    const footer = document.getElementById('snapshot-modal-footer');
+    footer.append(
+      button('Take snapshot', saveSnapshot, 'pf-v6-c-button pf-m-primary'),
+      button('Cancel', closeSnapshotModal, 'pf-v6-c-button pf-m-link'),
+    );
+    startDialogFocus('#snapshot-name');
+  };
+
+  window.syncVmSnapshotAction = (vm) => {
+    let row = document.getElementById('vm-kebab-snapshot-item');
+    if (!row) {
+      row = document.createElement('li');
+      row.id = 'vm-kebab-snapshot-item';
+      row.className = 'pf-v6-c-menu__list-item';
+      row.setAttribute('role', 'none');
+      document.getElementById('vm-kebab-delete-item').before(row);
+    }
+    const trigger = button(
+      'Take snapshot',
+      () =>
+        openSnapshotModal(
+          vm.name,
+          document.querySelector(`[data-vm-kebab="${CSS.escape(vm.name)}"]`),
+        ),
+      'pf-v6-c-menu__item',
+    );
+    trigger.setAttribute('role', 'menuitem');
+    trigger.disabled = !snapshotAllowed(vm);
+    if (trigger.disabled) trigger.title = snapshotDisabledReason(vm);
+    row.replaceChildren(trigger);
+  };
+
+  window.renderVmOverviewV2 = (vm, root) => {
+    closeCardMenu();
+    const main = root.querySelector('.vm-overview-v2__main');
+    const details = root.querySelector('[aria-labelledby="vm-overview-title"]');
+    const configuration = root.querySelector('[aria-labelledby="vm-config-title"]');
+    const access = root.querySelector('[aria-labelledby="vm-access-title"]');
+    const network = root.querySelector('[aria-labelledby="vm-network-title"]');
+    const storage = root.querySelector('[aria-labelledby="vm-storage-title"]');
+    if (!main || !details || !configuration || !access || !network || !storage) return;
+    const title = root.querySelector('.ethan-detail-header__title');
+    root.querySelectorAll('.vm-edit-inline').forEach((control) => {
+      control.innerHTML = icon('edit');
+    });
+    if (!title.querySelector('.vm-header-status'))
+      title.insertAdjacentHTML(
+        'beforeend',
+        ` <button type="button" class="pf-v6-c-label pf-m-grey pf-m-compact vm-header-status" data-status-popover="${['failed', 'error', 'ErrorPvcNotFound'].includes(vm.status) ? 'error' : vm.status}" data-status-vm="${escape(vm.name)}" aria-haspopup="dialog" aria-expanded="false"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__icon">${vm.status === 'running' ? icon('running') : statusIcon(vm.status)}</span><span class="pf-v6-c-label__text">${escape(vm.status[0].toUpperCase() + vm.status.slice(1))}</span></span></button>`,
+      );
+    const actions = root.querySelector('.ethan-detail-header__actions');
+    const powerActions = document.createElement('div');
+    powerActions.className = 'vm-v2-power-actions';
+    const actionIcons = { start: 'play', stop: 'stop', restart: 'rotate-right', pause: 'pause' };
+    [...actions.querySelectorAll('[data-vm-action]')]
+      .sort(
+        (a, b) =>
+          ['stop', 'restart', 'pause', 'start'].indexOf(a.dataset.vmAction) -
+          ['stop', 'restart', 'pause', 'start'].indexOf(b.dataset.vmAction),
+      )
+      .forEach((control) => {
+        const label = control.textContent.trim();
+        control.setAttribute('aria-label', label);
+        if (!control.disabled) control.title = label;
+        control.querySelector('.pf-v6-c-button__text').classList.add('pf-v6-screen-reader');
+        control.classList.remove('pf-m-secondary');
+        control.classList.add('pf-m-plain');
+        control.insertAdjacentHTML(
+          'afterbegin',
+          `<i class="fa-solid fa-${actionIcons[control.dataset.vmAction]}" aria-hidden="true"></i>`,
+        );
+        powerActions.append(control);
+      });
+    actions.querySelector('.ethan-detail-header__actions-divider')?.after(powerActions);
+    details.querySelector('h3').classList.add('pf-v6-screen-reader');
+    const columns = document.createElement('div');
+    columns.className = 'vm-v2-two-columns';
+    columns.append(details, configuration);
+    const getField = (container, label) =>
+      [...container.querySelectorAll('.ethan-detail-field')].find(
+        (field) => field.querySelector('.ethan-detail-field__label')?.textContent.trim() === label,
+      );
+    const configName = getField(configuration, 'Name');
+    const instance = configuration.querySelector('.ethan-detail-col__subtitle-row');
+    const metrics = ['vCPUs', 'Memory', 'GPU count', 'GPU type'].map((label) => {
+      const field = getField(configuration, label);
+      return {
+        label,
+        field,
+        value: field?.querySelector('.ethan-detail-field__value').textContent.trim(),
+      };
+    });
+    if (configName && instance) {
+      instance.classList.add('ethan-detail-field');
+      instance.querySelector('h4').classList.add('ethan-detail-field__label');
+      const value = configName.querySelector('.ethan-detail-field__value');
+      value.append(...instance.querySelectorAll('[data-edit-compute], [data-vm-configuration]'));
+      instance.append(value);
+      configName.remove();
+      const summary = document.createElement('p');
+      summary.className = 'vm-v2-hardware';
+      const values = Object.fromEntries(metrics.map((item) => [item.label, item.value]));
+      summary.textContent = [
+        values.vCPUs ? `${values.vCPUs} vCPUs` : '',
+        values.Memory ? `${values.Memory} memory` : '',
+        values['GPU count']
+          ? `${values['GPU count']} GPU${values['GPU type'] ? ` (${values['GPU type']})` : ''}`
+          : '0 GPUs',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      metrics.forEach((item) => item.field?.remove());
+      instance.after(summary);
+    }
+    const guestLabel = getField(configuration, 'Guest operating system family')?.querySelector(
+      '.ethan-detail-field__label',
+    );
+    if (guestLabel) guestLabel.textContent = 'Guest OS family';
+    const cardActions = () => {
+      const list = [...root.querySelectorAll('[data-vm-action]')].map((control) => ({
+        label: control.getAttribute('aria-label'),
+        disabled: control.disabled,
+        reason: control.title,
+        run: () => control.click(),
+      }));
+      return [
+        { label: 'Control', children: list },
+        {
+          label: 'Edit instance type',
+          disabled: !canResizeVmInstanceType(vm) || !getActiveRole().canResizeInstanceType,
+          reason: resizeVmInstanceTypeDisabledReason(vm),
+          run: () => openEditComputeModal(),
+        },
+      ];
+    };
+    const accessTitle = access.querySelector('h3');
+    accessTitle.classList.add('pf-v6-screen-reader');
+    const accessColumns = document.createElement('div');
+    accessColumns.className = 'vm-v2-two-columns';
+    const accessLeft = document.createElement('div'),
+      accessRight = document.createElement('div');
+    [...access.children]
+      .filter((node) => node !== accessTitle)
+      .forEach((node) => {
+        if (node.textContent.includes('SSH public key')) accessRight.append(node);
+        else accessLeft.append(node);
+      });
+    accessColumns.append(accessLeft, accessRight);
+    const accessActions = () => [
+      {
+        label: 'Edit cloud-init',
+        disabled: true,
+        reason: 'Cloud-init editing is not included in this snapshot exploration',
+        run: () => {},
+      },
+      {
+        label: 'Edit SSH public key',
+        disabled: !getActiveRole().canEditConfig || /win/i.test(vm.os || ''),
+        reason: !getActiveRole().canEditConfig
+          ? 'No configuration edits for this role'
+          : 'SSH public keys are not used for Windows VMs',
+        run: () => openEditSshModal(),
+      },
+    ];
+    const netButton = network.querySelector('#btn-overview-add-net');
+    network.querySelector('.vm-overview-v2__section-head')?.remove();
+    const diskButton = storage.querySelector('#btn-overview-add-disk');
+    storage.querySelector('.vm-overview-v2__section-head')?.remove();
+    const bootFields = [...storage.children].filter((node) =>
+      node.classList.contains('ethan-detail-field'),
+    );
+    if (bootFields.length) {
+      const bootColumns = document.createElement('div');
+      bootColumns.className = 'vm-v2-two-columns';
+      bootFields[0].before(bootColumns);
+      bootColumns.append(...bootFields);
+    }
+    const cards = document.createElement('div');
+    cards.className = 'vm-v2-cards';
+    const detailsCard = card(
+      vm,
+      'details',
+      'Details',
+      [columns],
+      cardKebab('Details', cardActions),
+    );
+    const configHeading = configuration.querySelector('h3');
+    configHeading.classList.add('vm-v2-card__config-title');
+    detailsCard.querySelector('.vm-v2-card__actions').before(configHeading);
+    cards.append(
+      detailsCard,
+      card(
+        vm,
+        'access',
+        'Access and initial run',
+        [accessColumns],
+        cardKebab('Access and initial run', accessActions),
+      ),
+      card(vm, 'networking', 'Networking', [network], netButton),
+      card(vm, 'storage', 'Storage', [storage], diskButton),
+      snapshotSection(vm),
+    );
+    const notices = [...main.children].filter((node) => node.classList.contains('pf-v6-c-alert'));
+    main.replaceChildren(...notices, cards);
+    const tabs = document.createElement('div');
+    tabs.className = 'pf-v6-c-tabs vm-v2-tabs';
+    tabs.innerHTML =
+      '<ul class="pf-v6-c-tabs__list" role="tablist" aria-label="Virtual machine views"><li class="pf-v6-c-tabs__item pf-m-current" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" data-vm-v2-tab="overview" aria-selected="true"><span class="pf-v6-c-tabs__item-text">Overview</span></button></li><li class="pf-v6-c-tabs__item" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" disabled title="Metrics are not available in this mockup"><span class="pf-v6-c-tabs__item-text">Metrics</span></button></li><li class="pf-v6-c-tabs__item" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" data-vm-v2-tab="snapshots" aria-selected="false"><span class="pf-v6-c-tabs__item-text">Snapshots</span></button></li></ul>';
+    root.querySelector('.ethan-detail-header').after(tabs);
+    cards.id = 'vm-v2-tab-content';
+    cards.setAttribute('role', 'tabpanel');
+    tabs.querySelectorAll('[data-vm-v2-tab]').forEach((tab) => {
+      tab.id = `vm-v2-tab-${tab.dataset.vmV2Tab}`;
+      tab.setAttribute('aria-controls', cards.id);
+    });
+    const selectTab = (key) => {
+      cards.setAttribute('aria-labelledby', `vm-v2-tab-${key}`);
+      selectedTabs.set(vm.name, key);
+      tabs.querySelectorAll('[data-vm-v2-tab]').forEach((tab) => {
+        const active = tab.dataset.vmV2Tab === key;
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        tab.closest('li').classList.toggle('pf-m-current', active);
+      });
+      cards.querySelectorAll('[data-vm-v2-card]').forEach((section) => {
+        section.hidden = key === 'snapshots' && section.dataset.vmV2Card !== 'snapshots';
+      });
+    };
+    tabs
+      .querySelectorAll('[data-vm-v2-tab]')
+      .forEach((tab) => tab.addEventListener('click', () => selectTab(tab.dataset.vmV2Tab)));
+    tabs.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const choices = [...tabs.querySelectorAll('[data-vm-v2-tab]')];
+      const current = choices.indexOf(document.activeElement);
+      const index =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? choices.length - 1
+            : (current + (event.key === 'ArrowRight' ? 1 : -1) + choices.length) % choices.length;
+      choices[index].click();
+      choices[index].focus();
+    });
+    selectTab(selectedTabs.get(vm.name) || 'overview');
+    renderSnapshotRows(vm);
+  };
+
+  document.addEventListener('click', (event) => {
+    if (
+      !event.target.closest('#vm-v2-card-menu') &&
+      !event.target.closest('[aria-label^="Actions for"]')
+    )
+      closeCardMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && cardMenuTrigger) {
+      const trigger = cardMenuTrigger;
+      closeCardMenu();
+      trigger.focus();
+    }
+  });
+})();
