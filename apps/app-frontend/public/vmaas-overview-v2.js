@@ -6,6 +6,7 @@
 
   const collapsedCards = new Map();
   const selectedTabs = new Map();
+  const snapshotFilters = new Map();
   let snapshotVmName = null;
   let snapshotTrigger = null;
   let cardMenuTrigger = null;
@@ -250,14 +251,24 @@
     const body = document.getElementById('vm-v2-snapshot-rows');
     if (!body || body.dataset.vm !== vm.name) return;
     const snapshots = snapshotsFor(vm);
-    body.innerHTML = snapshots.length
-      ? snapshots
+    const clear = body.closest('[data-vm-v2-card]').querySelector('[data-clear-snapshot-filters]');
+    const filter = snapshotFilters.get(vm.name) || { search: '', statuses: [] };
+    if (clear) clear.hidden = !filter.search && !filter.statuses.length;
+    const visible = snapshots
+      .map((snapshot, index) => ({ snapshot, index }))
+      .filter(
+        ({ snapshot }) =>
+          snapshot.name.toLowerCase().includes(filter.search.toLowerCase()) &&
+          (!filter.statuses.length || filter.statuses.includes(snapshot.status)),
+      );
+    body.innerHTML = visible.length
+      ? visible
           .map(
-            (snapshot, index) =>
-              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td></tr>`,
+            ({ snapshot, index }) =>
+              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td></tr>`,
           )
           .join('')
-      : '<tr><td colspan="3" class="vm-v2-snapshot-empty">No snapshots yet</td></tr>';
+      : `<tr><td colspan="5" class="vm-v2-snapshot-empty">${snapshots.length ? 'No snapshots match your filters' : 'No snapshots yet'}</td></tr>`;
     body
       .querySelectorAll('[data-snapshot-details]')
       .forEach((trigger) =>
@@ -276,7 +287,7 @@
     take.dataset.takeSnapshot = vm.name;
     const table = document.createElement('div');
     table.className = 'vm-overview__table-wrap';
-    table.innerHTML = `<table class="overview-table" aria-label="Snapshots"><thead><tr><th scope="col">Snapshot name</th><th scope="col">Created</th><th scope="col">Status</th></tr></thead><tbody id="vm-v2-snapshot-rows" data-vm="${escape(vm.name)}"></tbody></table>`;
+    table.innerHTML = `<table class="overview-table" aria-label="Snapshots"><thead><tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Last restored</th><th scope="col">Indications</th></tr></thead><tbody id="vm-v2-snapshot-rows" data-vm="${escape(vm.name)}"></tbody></table>`;
     const actions = document.createElement('div');
     actions.className = 'vm-v2-snapshot-actions';
     const demo = document.createElement('label');
@@ -295,7 +306,35 @@
       history.replaceState(null, '', url);
     });
     actions.append(demo, take);
-    return card(vm, 'snapshots', 'Snapshots', [table], actions);
+    const toolbar = document.createElement('div');
+    toolbar.className = 'vm-v2-snapshot-toolbar';
+    const filter = snapshotFilters.get(vm.name) || { search: '', statuses: [] };
+    snapshotFilters.set(vm.name, filter);
+    toolbar.innerHTML = `<details class="vm-v2-snapshot-filter"><summary class="pf-v6-c-button pf-m-secondary"><i class="fa-solid fa-filter" aria-hidden="true"></i> Filter <i class="fa-solid fa-caret-down" aria-hidden="true"></i></summary><fieldset class="pf-v6-c-menu"><legend>Status</legend>${['Failed', 'In progress', 'Succeeded'].map((status) => `<label><input type="checkbox" value="${status}" ${filter.statuses.includes(status) ? 'checked' : ''} /> ${status} <span class="pf-v6-c-badge pf-m-read">${snapshotsFor(vm).filter((item) => item.status === status).length}</span></label>`).join('')}</fieldset></details><label class="pf-v6-screen-reader" for="vm-v2-snapshot-search">Search snapshots by name</label><label class="pf-v6-screen-reader" for="vm-v2-snapshot-search-field">Search field</label><span class="pf-v6-c-form-control"><select id="vm-v2-snapshot-search-field"><option>Name</option></select>${selectUtilities}</span><span class="pf-v6-c-form-control"><input id="vm-v2-snapshot-search" type="search" placeholder="Search by name" value="${escape(filter.search)}" /></span><button type="button" class="pf-v6-c-button pf-m-link" data-clear-snapshot-filters hidden>Clear filters</button>`;
+    toolbar.querySelector('input[type=search]').addEventListener('input', (event) => {
+      filter.search = event.target.value;
+      renderSnapshotRows(vm);
+    });
+    toolbar.querySelectorAll('input[type=checkbox]').forEach((input) =>
+      input.addEventListener('change', () => {
+        filter.statuses = [...toolbar.querySelectorAll('input:checked')].map((item) => item.value);
+        renderSnapshotRows(vm);
+      }),
+    );
+    toolbar.querySelector('[data-clear-snapshot-filters]').addEventListener('click', () => {
+      filter.search = '';
+      filter.statuses = [];
+      toolbar.querySelector('input[type=search]').value = '';
+      toolbar.querySelectorAll('input[type=checkbox]').forEach((input) => {
+        input.checked = false;
+      });
+      renderSnapshotRows(vm);
+    });
+    const section = card(vm, 'snapshots', 'Snapshots', [toolbar, table], actions);
+    const heading = section.querySelector('.vm-v2-card__title');
+    heading.textContent = 'Snapshots';
+    section.querySelector('.pf-v6-c-card__body').hidden = false;
+    return section;
   };
 
   const ensureDialog = () => {
@@ -416,6 +455,53 @@
 
   const canEditAccess = (vm) =>
     !!getActiveRole().canEditConfig && vm.status !== 'deleting' && !/win/i.test(vm.os || '');
+
+  const openExternalIpEditor = (vm, trigger) => {
+    const current = VMS.find((item) => item.name === vm.name);
+    if (
+      !current ||
+      !canEditAccess(current) ||
+      current.autoAttachExternalIp ||
+      ['attaching', 'detaching'].includes(vmExternalIpStatus(current))
+    )
+      return;
+    const attached = current.externalIpAttached ? current.externalIp : '';
+    const available = availableExternalIps();
+    showDialog(
+      'Edit External IP',
+      `<div class="vm-v2-form"><label class="pf-v6-c-form__label" for="vm-v2-external-ip">External IP</label><span class="pf-v6-c-form-control"><select id="vm-v2-external-ip"><option value="">Not attached</option>${attached ? `<option selected value="${escape(attached)}">${escape(attached)}</option>` : ''}${available
+        .filter((ip) => ip.address !== attached)
+        .map((ip) => `<option value="${escape(ip.address)}">${escape(ip.address)}</option>`)
+        .join('')}</select>${selectUtilities}</span></div>`,
+      trigger,
+      vm.name,
+    );
+    const save = button(
+      'Save',
+      () => {
+        const selected = document.getElementById('vm-v2-external-ip').value;
+        if (selected === attached) return;
+        closeSnapshotModal();
+        if (!selected) toggleVmIpAttachment('external');
+        else {
+          if (attached) releaseExternalIp(attached);
+          const row = available.find((ip) => ip.address === selected);
+          beginAttachExternalIp(current, selected, !!row?.demoFail);
+        }
+      },
+      'pf-v6-c-button pf-m-primary',
+    );
+    save.disabled = true;
+    save.classList.add('pf-m-disabled');
+    document.getElementById('vm-v2-external-ip').addEventListener('change', (event) => {
+      save.disabled = event.target.value === attached;
+      save.classList.toggle('pf-m-disabled', save.disabled);
+    });
+    document
+      .getElementById('snapshot-modal-footer')
+      .append(save, button('Cancel', closeSnapshotModal, 'pf-v6-c-button pf-m-link'));
+    startDialogFocus('#vm-v2-external-ip');
+  };
 
   const openAccessEditor = (vm, kind, trigger) => {
     const current = VMS.find((item) => item.name === vm.name);
@@ -821,12 +907,30 @@
     [...access.children]
       .filter((node) => node !== accessTitle)
       .forEach((node) => {
-        if (node.textContent.includes('SSH public key')) accessRight.append(node);
+        if (/Cloud-init|Sysprep/.test(node.textContent)) accessRight.append(node);
         else accessLeft.append(node);
       });
     accessColumns.append(accessLeft, accessRight);
     const ipAction = accessColumns.querySelector('[data-ip-toggle]');
     ipAction?.remove();
+    const cloudField = getField(accessColumns, 'Cloud-init');
+    const cloudValue = cloudField?.querySelector('.ethan-detail-field__value');
+    if (cloudValue)
+      cloudValue.textContent =
+        vm.cloudInit || vm.cloudInitSecretId ? 'Configured' : 'Not configured';
+    const ipField = accessColumns.querySelector('[aria-labelledby="vm-access-eip-title"]');
+    if (ipField && ipAction) {
+      const edit = button(
+        '',
+        (event) => openExternalIpEditor(vm, event.currentTarget),
+        'pf-v6-c-button pf-m-plain vm-edit-inline',
+      );
+      edit.innerHTML = icon('edit');
+      edit.setAttribute('aria-label', 'Edit External IP');
+      edit.disabled = ipAction.disabled;
+      edit.title = ipAction.disabled ? ipAction.title : 'Edit External IP';
+      ipField.querySelector('.vm-access-section__host-row > span')?.append(edit);
+    }
     const accessEditActions = /win/i.test(vm.os || '')
       ? []
       : [
@@ -853,10 +957,11 @@
       ...(ipAction
         ? [
             {
-              label: ipAction.textContent.trim(),
+              label: 'Edit External IP',
               disabled: ipAction.disabled,
               reason: ipAction.title,
-              run: () => ipAction.click(),
+              run: () =>
+                openExternalIpEditor(vm, root.querySelector('[aria-label="Edit External IP"]')),
             },
           ]
         : []),
@@ -920,6 +1025,20 @@
     tabs.className = 'pf-v6-c-tabs vm-v2-tabs';
     tabs.innerHTML =
       '<ul class="pf-v6-c-tabs__list" role="tablist" aria-label="Virtual machine views"><li class="pf-v6-c-tabs__item pf-m-current" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" data-vm-v2-tab="overview" aria-selected="true"><span class="pf-v6-c-tabs__item-text">Overview</span></button></li><li class="pf-v6-c-tabs__item" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" disabled title="Metrics are not available in this mockup"><span class="pf-v6-c-tabs__item-text">Metrics</span></button></li><li class="pf-v6-c-tabs__item" role="presentation"><button type="button" class="pf-v6-c-tabs__link" role="tab" data-vm-v2-tab="snapshots" aria-selected="false"><span class="pf-v6-c-tabs__item-text">Snapshots</span></button></li></ul>';
+    const tablist = tabs.querySelector('[role=tablist]');
+    ['Alerts', 'Events', 'Diagnostics'].forEach((label) => {
+      const item = document.createElement('li');
+      item.className = 'pf-v6-c-tabs__item';
+      item.setAttribute('role', 'presentation');
+      item.innerHTML = `<button type="button" class="pf-v6-c-tabs__link" role="tab" ${label === 'Diagnostics' ? 'data-vm-v2-tab="diagnostics" aria-selected="false"' : 'disabled title="Not available yet"'}><span class="pf-v6-c-tabs__item-text">${label}</span></button>`;
+      tablist.append(item);
+    });
+    const diagnostics = document.createElement('section');
+    diagnostics.dataset.vmV2Card = 'diagnostics';
+    diagnostics.className = 'pf-v6-c-card vm-v2-card';
+    diagnostics.innerHTML =
+      '<div class="pf-v6-c-card__body"><h3>Diagnostics</h3><p>No diagnostic information is available for this VM.</p></div>';
+    cards.append(diagnostics);
     root.querySelector('.ethan-detail-header').after(tabs);
     cards.id = 'vm-v2-tab-content';
     cards.setAttribute('role', 'tabpanel');
@@ -937,7 +1056,14 @@
         tab.closest('li').classList.toggle('pf-m-current', active);
       });
       cards.querySelectorAll('[data-vm-v2-card]').forEach((section) => {
-        section.hidden = key === 'snapshots' && section.dataset.vmV2Card !== 'snapshots';
+        section.hidden =
+          key === 'overview'
+            ? section.dataset.vmV2Card === 'diagnostics'
+            : section.dataset.vmV2Card !== key;
+        section.classList.toggle(
+          'vm-v2-snapshot-tab',
+          key === 'snapshots' && section.dataset.vmV2Card === 'snapshots',
+        );
       });
     };
     tabs

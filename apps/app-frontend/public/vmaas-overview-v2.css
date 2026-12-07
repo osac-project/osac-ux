@@ -322,6 +322,48 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
   justify-content: flex-end;
   gap: var(--pf-t--global--spacer--md);
 }
+.vm-v2-snapshot-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--pf-t--global--spacer--md);
+  margin-bottom: var(--pf-t--global--spacer--lg);
+}
+.vm-v2-snapshot-toolbar .pf-v6-c-form-control {
+  max-width: 20rem;
+}
+.vm-v2-snapshot-toolbar [hidden] {
+  display: none !important;
+}
+.vm-v2-snapshot-toolbar .pf-v6-c-form-control:has(select) {
+  max-width: 8rem;
+}
+.vm-v2-snapshot-filter {
+  position: relative;
+}
+.vm-v2-snapshot-filter summary {
+  list-style: none;
+  cursor: pointer;
+}
+.vm-v2-snapshot-filter fieldset {
+  position: absolute;
+  z-index: var(--pf-t--global--z-index--sm);
+  min-width: 14rem;
+  padding: var(--pf-t--global--spacer--md);
+  border: 0;
+  background: var(--pf-t--global--background--color--primary--default);
+  box-shadow: var(--pf-t--global--box-shadow--md);
+}
+.vm-v2-snapshot-filter label {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--sm);
+  padding-block: var(--pf-t--global--spacer--sm);
+}
+.vm-v2-snapshot-tab {
+  border: 0;
+  box-shadow: none;
+}
 .vm-v2-snapshot-demo {
   margin: 0;
   font-size: var(--pf-t--global--font--size--body--sm);
