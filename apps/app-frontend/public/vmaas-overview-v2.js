@@ -251,6 +251,15 @@
     const body = document.getElementById('vm-v2-snapshot-rows');
     if (!body || body.dataset.vm !== vm.name) return;
     const snapshots = snapshotsFor(vm);
+    body
+      .closest('[data-vm-v2-card]')
+      .querySelectorAll('.vm-v2-snapshot-filter label')
+      .forEach((label) => {
+        const status = label.querySelector('input').value;
+        label.querySelector('.pf-v6-c-badge').textContent = snapshots.filter(
+          (snapshot) => snapshot.status === status,
+        ).length;
+      });
     const clear = body.closest('[data-vm-v2-card]').querySelector('[data-clear-snapshot-filters]');
     const filter = snapshotFilters.get(vm.name) || { search: '', statuses: [] };
     if (clear) clear.hidden = !filter.search && !filter.statuses.length;
@@ -265,10 +274,30 @@
       ? visible
           .map(
             ({ snapshot, index }) =>
-              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td></tr>`,
+              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td><td data-snapshot-actions="${index}"></td></tr>`,
           )
           .join('')
-      : `<tr><td colspan="5" class="vm-v2-snapshot-empty">${snapshots.length ? 'No snapshots match your filters' : 'No snapshots yet'}</td></tr>`;
+      : `<tr><td colspan="6" class="vm-v2-snapshot-empty">${snapshots.length ? 'No snapshots match your filters' : 'No snapshots yet'}</td></tr>`;
+    body.querySelectorAll('[data-snapshot-actions]').forEach((cell) => {
+      const snapshot = snapshots[Number(cell.dataset.snapshotActions)];
+      cell.append(
+        cardKebab(`snapshot ${snapshot.name}`, () => [
+          {
+            label: 'Delete',
+            disabled:
+              !getActiveRole().canPower ||
+              vm.status === 'deleting' ||
+              snapshot.status === 'In progress',
+            reason: !getActiveRole().canPower
+              ? 'You do not have permission to delete snapshots'
+              : vm.status === 'deleting'
+                ? 'Changes are unavailable while the VM is being deleted'
+                : 'Wait for snapshot creation to finish',
+            run: () => openDeleteSnapshot(vm, snapshot, cell.querySelector('button')),
+          },
+        ]),
+      );
+    });
     body
       .querySelectorAll('[data-snapshot-details]')
       .forEach((trigger) =>
@@ -276,6 +305,38 @@
           openSnapshotDetails(vm, snapshots[Number(trigger.dataset.snapshotDetails)], trigger),
         ),
       );
+  };
+  const openDeleteSnapshot = (vm, snapshot, trigger) => {
+    showDialog(
+      'Delete snapshot?',
+      `<p>Delete <strong>${escape(snapshot.name)}</strong>? This action cannot be undone. The VM will not be deleted.</p>`,
+      trigger,
+      vm.name,
+    );
+    document.getElementById('snapshot-modal-footer').append(
+      button(
+        'Delete',
+        () => {
+          if (
+            !getActiveRole().canPower ||
+            vm.status === 'deleting' ||
+            snapshot.status === 'In progress'
+          )
+            return;
+          const snapshots = snapshotsFor(vm);
+          const index = snapshots.indexOf(snapshot);
+          if (index < 0) return;
+          snapshots.splice(index, 1);
+          closeSnapshotModal();
+          renderSnapshotRows(vm);
+          document.querySelector('[data-take-snapshot]')?.focus();
+          toast('Snapshot deleted.', 'success');
+        },
+        'pf-v6-c-button pf-m-danger',
+      ),
+      button('Cancel', closeSnapshotModal, 'pf-v6-c-button pf-m-link'),
+    );
+    startDialogFocus('#snapshot-modal-footer .pf-m-link');
   };
   const snapshotSection = (vm) => {
     const take = button('Take snapshot', (event) =>
@@ -287,7 +348,7 @@
     take.dataset.takeSnapshot = vm.name;
     const table = document.createElement('div');
     table.className = 'vm-overview__table-wrap';
-    table.innerHTML = `<table class="overview-table" aria-label="Snapshots"><thead><tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Last restored</th><th scope="col">Indications</th></tr></thead><tbody id="vm-v2-snapshot-rows" data-vm="${escape(vm.name)}"></tbody></table>`;
+    table.innerHTML = `<table class="overview-table" aria-label="Snapshots"><thead><tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Last restored</th><th scope="col">Indications</th><th scope="col"><span class="pf-v6-screen-reader">Actions</span></th></tr></thead><tbody id="vm-v2-snapshot-rows" data-vm="${escape(vm.name)}"></tbody></table>`;
     const actions = document.createElement('div');
     actions.className = 'vm-v2-snapshot-actions';
     const demo = document.createElement('label');
