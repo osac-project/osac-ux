@@ -9,6 +9,21 @@
   let snapshotVmName = null;
   let snapshotTrigger = null;
   let cardMenuTrigger = null;
+  let snapshotEligibilityTimer = null;
+  let snapshotAvailabilityDemoTimer = null;
+  let snapshotAvailabilityRestore = null;
+  let requestRejectedOnce = false;
+  const SNAPSHOT_DEMO_SCENARIOS = {
+    success: 'Successful creation',
+    'request-rejected': 'Request rejected once',
+    'creation-failed': 'Creation fails',
+    'deadline-expired': 'Deadline expires',
+    unavailable: 'VM becomes unavailable',
+  };
+  const snapshotScenario = () => {
+    const value = new URLSearchParams(location.search).get('snapshotDemo');
+    return Object.hasOwn(SNAPSHOT_DEMO_SCENARIOS, value) ? value : 'success';
+  };
   const escape = (value) =>
     String(value ?? '').replace(
       /[&<>"']/g,
@@ -239,7 +254,7 @@
       ? snapshots
           .map(
             (snapshot, index) =>
-              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}</td></tr>`,
+              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td></tr>`,
           )
           .join('')
       : '<tr><td colspan="3" class="vm-v2-snapshot-empty">No snapshots yet</td></tr>';
@@ -256,12 +271,31 @@
       openSnapshotModal(vm.name, event.currentTarget),
     );
     take.disabled = !snapshotAllowed(vm);
+    take.classList.toggle('pf-m-disabled', take.disabled);
     if (take.disabled) take.title = snapshotDisabledReason(vm);
     take.dataset.takeSnapshot = vm.name;
     const table = document.createElement('div');
     table.className = 'vm-overview__table-wrap';
     table.innerHTML = `<table class="overview-table" aria-label="Snapshots"><thead><tr><th scope="col">Snapshot name</th><th scope="col">Created</th><th scope="col">Status</th></tr></thead><tbody id="vm-v2-snapshot-rows" data-vm="${escape(vm.name)}"></tbody></table>`;
-    return card(vm, 'snapshots', 'Snapshots', [table], take);
+    const actions = document.createElement('div');
+    actions.className = 'vm-v2-snapshot-actions';
+    const demo = document.createElement('label');
+    demo.className = 'provisioning-demo-controls vm-v2-snapshot-demo';
+    demo.innerHTML = `<span>Snapshot demo</span><select aria-label="Snapshot demo scenario">${Object.entries(
+      SNAPSHOT_DEMO_SCENARIOS,
+    )
+      .map(
+        ([value, label]) =>
+          `<option value="${value}" ${snapshotScenario() === value ? 'selected' : ''}>${label}</option>`,
+      )
+      .join('')}</select>`;
+    demo.querySelector('select').addEventListener('change', (event) => {
+      const url = new URL(location.href);
+      url.searchParams.set('snapshotDemo', event.target.value);
+      history.replaceState(null, '', url);
+    });
+    actions.append(demo, take);
+    return card(vm, 'snapshots', 'Snapshots', [table], actions);
   };
 
   const ensureDialog = () => {
@@ -276,16 +310,39 @@
     document.getElementById('snapshot-close').addEventListener('click', closeSnapshotModal);
   };
   const closeSnapshotModal = () => {
+    clearInterval(snapshotEligibilityTimer);
+    clearTimeout(snapshotAvailabilityDemoTimer);
+    snapshotEligibilityTimer = null;
+    snapshotAvailabilityDemoTimer = null;
     const overlay = document.getElementById('snapshot-overlay');
     overlay?.classList.remove('pf-m-open');
     overlay?.setAttribute('aria-hidden', 'true');
     releaseVmDialogFocus('snapshot-overlay');
     snapshotVmName = null;
+    if (snapshotAvailabilityRestore) {
+      const { vm, previousStatus } = snapshotAvailabilityRestore;
+      snapshotAvailabilityRestore = null;
+      if (vm.status === 'deleting') {
+        vm.status = previousStatus;
+        if (state.selectedVmName === vm.name) renderVmDetail();
+      }
+    }
   };
-  const showDialog = (title, html, trigger) => {
+  const showDialog = (title, html, trigger, vmName = '') => {
     ensureDialog();
     snapshotTrigger = trigger || document.activeElement;
     document.getElementById('snapshot-modal-title').textContent = title;
+    document.getElementById('snapshot-vm-context')?.remove();
+    const dialog = document.querySelector('#snapshot-overlay [role="dialog"]');
+    dialog.removeAttribute('aria-describedby');
+    if (vmName) {
+      const context = document.createElement('p');
+      context.id = 'snapshot-vm-context';
+      context.className = 'pf-v6-c-modal-box__description vm-v2-snapshot-context';
+      context.textContent = `VM: ${vmName}`;
+      document.querySelector('#snapshot-overlay .pf-v6-c-modal-box__header').append(context);
+      dialog.setAttribute('aria-describedby', context.id);
+    }
     document.getElementById('snapshot-modal-body').innerHTML = html;
     document.getElementById('snapshot-modal-footer').replaceChildren();
     const overlay = document.getElementById('snapshot-overlay');
@@ -300,6 +357,62 @@
         document.querySelector('#vm-detail-root h2')
       );
     });
+
+  const snapshotAlertHtml = (title, description) =>
+    `<div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">${escape(title)}</h3><div class="pf-v6-c-alert__description">${escape(description)}</div>`;
+  const showSnapshotError = (description, kind = 'request') => {
+    let alert = document.getElementById('snapshot-request-error');
+    if (!alert) {
+      alert = document.createElement('div');
+      alert.id = 'snapshot-request-error';
+      alert.className = 'pf-v6-c-alert pf-m-danger pf-m-inline';
+      alert.setAttribute('role', 'alert');
+      document.querySelector('#snapshot-modal-body .vm-v2-form').prepend(alert);
+    }
+    if (alert.dataset.message === description && alert.dataset.errorKind === kind) return;
+    alert.dataset.message = description;
+    alert.dataset.errorKind = kind;
+    alert.innerHTML = snapshotAlertHtml(
+      kind === 'eligibility' ? 'Snapshot unavailable' : 'Snapshot could not be started',
+      description,
+    );
+  };
+  const syncSnapshotEligibility = () => {
+    if (!snapshotVmName) return false;
+    const vm = VMS.find((item) => item.name === snapshotVmName);
+    const allowed = !!vm && snapshotAllowed(vm);
+    const primary = document.querySelector('#snapshot-modal-footer .pf-m-primary');
+    if (!primary) return allowed;
+    if (!vm || vm.status !== 'running')
+      document.querySelector('#snapshot-modal-body .pf-m-info')?.remove();
+    else if (!document.querySelector('#snapshot-modal-body .pf-m-info')) {
+      const notice = document.createElement('div');
+      notice.className = 'pf-v6-c-alert pf-m-info pf-m-inline';
+      notice.setAttribute('role', 'status');
+      notice.innerHTML =
+        '<div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM</h3>';
+      document.querySelector('#snapshot-modal-body .vm-v2-form').prepend(notice);
+    }
+    if (!allowed) {
+      const reason = vm
+        ? `${snapshotDisabledReason(vm)}.`
+        : 'This VM is no longer available. Close this dialog and select another VM.';
+      showSnapshotError(reason, 'eligibility');
+      primary.disabled = true;
+      primary.classList.add('pf-m-disabled');
+      primary.title = reason;
+      primary.dataset.eligibilityBlocked = 'true';
+      primary.setAttribute('aria-describedby', 'snapshot-request-error');
+    } else if (primary.dataset.eligibilityBlocked) {
+      document.querySelector('#snapshot-request-error[data-error-kind="eligibility"]')?.remove();
+      primary.disabled = false;
+      primary.classList.remove('pf-m-disabled');
+      primary.title = '';
+      delete primary.dataset.eligibilityBlocked;
+      primary.removeAttribute('aria-describedby');
+    }
+    return allowed;
+  };
 
   const canEditAccess = (vm) =>
     !!getActiveRole().canEditConfig && vm.status !== 'deleting' && !/win/i.test(vm.os || '');
@@ -377,6 +490,7 @@
             : document.getElementById('vm-v2-init-value').value !== initialValue);
       const save = document.querySelector('#snapshot-modal-footer .pf-m-primary');
       save.disabled = !changed;
+      save.classList.toggle('pf-m-disabled', save.disabled);
       save.title = changed ? '' : 'No changes to save';
     };
     document
@@ -396,9 +510,34 @@
   const openSnapshotDetails = (vm, snapshot, trigger) => {
     showDialog(
       'Snapshot details',
-      `<dl class="pf-v6-c-description-list"><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Name</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.name)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Status</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.status)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Description</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.description || 'Not provided')}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Included disks</dt><dd class="pf-v6-c-description-list__description">${(snapshot.disks || []).map((disk) => escape(disk.label)).join(', ') || 'None'}</dd></div></dl>`,
+      `${snapshot.status === 'Failed' ? `<div class="pf-v6-c-alert pf-m-danger pf-m-inline vm-v2-snapshot-result" role="alert">${snapshotAlertHtml('Snapshot creation failed', snapshot.failureReason || 'We couldn’t create this snapshot. Try taking another snapshot.')}</div>` : ''}<dl class="pf-v6-c-description-list"><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Name</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.name)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Status</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.status)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Description</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.description || 'Not provided')}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Included disks</dt><dd class="pf-v6-c-description-list__description">${(snapshot.disks || []).map((disk) => escape(disk.label)).join(', ') || 'None'}</dd></div></dl>`,
       trigger,
+      vm.name,
     );
+    if (snapshot.status === 'Failed') {
+      const take = button(
+        'Take snapshot',
+        () => {
+          const source = snapshotTrigger;
+          closeSnapshotModal();
+          requestAnimationFrame(() =>
+            openSnapshotModal(vm.name, source, {
+              description: snapshot.description,
+              deadlineSeconds: snapshot.deadlineSeconds,
+              deadlineValue: snapshot.deadlineValue,
+              deadlineUnit: snapshot.deadlineUnit,
+            }),
+          );
+        },
+        'pf-v6-c-button pf-m-primary',
+      );
+      const current = VMS.find((item) => item.name === vm.name);
+      take.disabled = !current || !snapshotAllowed(current);
+      take.classList.toggle('pf-m-disabled', take.disabled);
+      if (take.disabled)
+        take.title = current ? snapshotDisabledReason(current) : 'This VM is no longer available';
+      document.getElementById('snapshot-modal-footer').append(take);
+    }
     document
       .getElementById('snapshot-modal-footer')
       .append(button('Close', closeSnapshotModal, 'pf-v6-c-button pf-m-link'));
@@ -437,7 +576,15 @@
   };
   const saveSnapshot = () => {
     const vm = VMS.find((item) => item.name === snapshotVmName);
-    if (!vm || !snapshotAllowed(vm) || !validateSnapshot(vm)) return;
+    if (!syncSnapshotEligibility() || !vm || !validateSnapshot(vm)) return;
+    const scenario = snapshotScenario();
+    if (scenario === 'request-rejected' && !requestRejectedOnce) {
+      requestRejectedOnce = true;
+      showSnapshotError('The snapshot service is temporarily unavailable. Try again.');
+      document.getElementById('snapshot-request-error').scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    document.getElementById('snapshot-request-error')?.remove();
     const snapshot = {
       name: document.getElementById('snapshot-name').value.trim(),
       description: document.getElementById('snapshot-description').value.trim(),
@@ -446,20 +593,41 @@
       disks: snapshotDisks(vm).filter((disk) => disk.supported),
     };
     const deadline = document.getElementById('snapshot-deadline').value;
-    if (deadline)
-      snapshot.deadlineSeconds =
-        Number(deadline) * Number(document.getElementById('snapshot-deadline-unit').value);
+    if (deadline) {
+      snapshot.deadlineValue = Number(deadline);
+      snapshot.deadlineUnit = Number(document.getElementById('snapshot-deadline-unit').value);
+      snapshot.deadlineSeconds = snapshot.deadlineValue * snapshot.deadlineUnit;
+    }
     snapshotsFor(vm).unshift(snapshot);
     closeSnapshotModal();
     renderSnapshotRows(vm);
     toast('Snapshot creation started.');
-    setTimeout(() => {
-      snapshot.status = 'Succeeded';
-      renderSnapshotRows(vm);
-      toast(`Snapshot “${snapshot.name}” created.`, 'success');
-    }, 4000);
+    const deadlineMs = snapshot.deadlineSeconds
+      ? snapshot.deadlineSeconds * 1000
+      : scenario === 'deadline-expired'
+        ? 2000
+        : Infinity;
+    const duration = scenario === 'deadline-expired' ? Math.max(4000, deadlineMs + 1000) : 4000;
+    const expired = deadlineMs < duration;
+    setTimeout(
+      () => {
+        snapshot.status = expired || scenario === 'creation-failed' ? 'Failed' : 'Succeeded';
+        if (snapshot.status === 'Failed')
+          snapshot.failureReason = expired
+            ? 'Snapshot creation did not finish before the deadline. Try taking another snapshot with a longer deadline.'
+            : 'Storage was temporarily unavailable. Try taking another snapshot.';
+        renderSnapshotRows(vm);
+        toast(
+          snapshot.status === 'Succeeded'
+            ? `Snapshot “${snapshot.name}” created.`
+            : `Snapshot “${snapshot.name}” failed. Open its details for more information.`,
+          snapshot.status === 'Succeeded' ? 'success' : 'danger',
+        );
+      },
+      Math.min(duration, deadlineMs),
+    );
   };
-  const openSnapshotModal = (name, trigger) => {
+  const openSnapshotModal = (name, trigger, draft = {}) => {
     const vm = VMS.find((item) => item.name === name);
     if (!vm || !snapshotAllowed(vm)) return;
     closeCardMenu();
@@ -478,9 +646,19 @@
       proposedName = `${baseName}-${suffix}`;
     showDialog(
       'Take snapshot',
-      `<div class="vm-v2-form">${vm.status === 'running' ? '<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM</h3></div>' : ''}<div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-name">Name <span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></label><span class="pf-v6-c-form-control"><input id="snapshot-name" required aria-describedby="snapshot-name-error" value="${escape(proposedName)}" /></span><div class="vm-v2-error" id="snapshot-name-error" aria-live="polite"></div></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-description">Description</label><span class="pf-v6-c-form-control"><textarea id="snapshot-description" rows="3"></textarea></span></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-deadline">Deadline</label><div class="vm-v2-deadline"><span class="pf-v6-c-form-control"><input id="snapshot-deadline" type="number" min="1" step="1" aria-describedby="snapshot-deadline-error" /></span><span class="pf-v6-c-form-control"><select id="snapshot-deadline-unit" aria-label="Deadline unit"><option value="1">Seconds (s)</option><option value="60">Minutes (min)</option><option value="3600">Hours (h)</option></select>${selectUtilities}</span></div><div class="vm-v2-error" id="snapshot-deadline-error" aria-live="polite"></div></div>${included.length ? `<div class="pf-v6-c-expandable-section pf-m-expanded vm-v2-snapshot-disks"><button type="button" class="pf-v6-c-button pf-m-plain vm-v2-disks-toggle" id="snapshot-disks-toggle" aria-expanded="true" aria-controls="snapshot-included-disks">${icon('caret')}<span>Disks included in this snapshot (${included.length})</span></button><ul class="vm-v2-disk-list" id="snapshot-included-disks">${included.map((disk) => `<li>${escape(disk.label)}${disk.size ? ` — ${escape(disk.size)}` : ''}</li>`).join('')}</ul></div>` : '<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">No disks included in this snapshot</h3></div>'}${excluded.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Some disks won’t be included</h3><div class="pf-v6-c-alert__description"><ul class="pf-v6-c-list">${excluded.map((disk) => `<li><strong>${escape(disk.label)}</strong> — ${escape(disk.reason)}</li>`).join('')}</ul></div></div>` : ''}</div>`,
+      `<div class="vm-v2-form">${vm.status === 'running' ? '<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM</h3></div>' : ''}<div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-name">Name <span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></label><span class="pf-v6-c-form-control"><input id="snapshot-name" required aria-describedby="snapshot-name-error" value="${escape(proposedName)}" /></span><div class="vm-v2-error" id="snapshot-name-error" aria-live="polite"></div></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-description">Description</label><span class="pf-v6-c-form-control"><textarea id="snapshot-description" rows="3"></textarea></span></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-deadline">Deadline</label><div class="vm-v2-deadline"><span class="pf-v6-c-form-control"><input id="snapshot-deadline" type="number" min="1" step="1" aria-describedby="snapshot-deadline-help snapshot-deadline-error" /></span><span class="pf-v6-c-form-control"><select id="snapshot-deadline-unit" aria-label="Deadline unit"><option value="1">Seconds (s)</option><option value="60">Minutes (min)</option><option value="3600">Hours (h)</option></select>${selectUtilities}</span></div><p class="form-helper" id="snapshot-deadline-help">Optional. Set a time limit for snapshot creation.</p><div class="vm-v2-error" id="snapshot-deadline-error" aria-live="polite"></div></div>${included.length ? `<div class="pf-v6-c-expandable-section pf-m-expanded vm-v2-snapshot-disks"><button type="button" class="pf-v6-c-button pf-m-plain vm-v2-disks-toggle" id="snapshot-disks-toggle" aria-expanded="true" aria-controls="snapshot-included-disks">${icon('caret')}<span>Disks included in this snapshot (${included.length})</span></button><ul class="vm-v2-disk-list" id="snapshot-included-disks">${included.map((disk) => `<li>${escape(disk.label)}${disk.size ? ` — ${escape(disk.size)}` : ''}</li>`).join('')}</ul></div>` : '<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">No disks included in this snapshot</h3></div>'}${excluded.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Some disks won’t be included</h3><div class="pf-v6-c-alert__description"><ul class="pf-v6-c-list">${excluded.map((disk) => `<li><strong>${escape(disk.label)}</strong> — ${escape(disk.reason)}</li>`).join('')}</ul></div></div>` : ''}</div>`,
       trigger,
+      vm.name,
     );
+    if (draft.description)
+      document.getElementById('snapshot-description').value = draft.description;
+    if (draft.deadlineValue) {
+      document.getElementById('snapshot-deadline').value = draft.deadlineValue;
+      document.getElementById('snapshot-deadline-unit').value = draft.deadlineUnit || 1;
+    } else if (draft.deadlineSeconds)
+      document.getElementById('snapshot-deadline').value = draft.deadlineSeconds;
+    else if (snapshotScenario() === 'deadline-expired')
+      document.getElementById('snapshot-deadline').value = '2';
     document.getElementById('snapshot-disks-toggle')?.addEventListener('click', (event) => {
       const toggle = event.currentTarget;
       const open = toggle.getAttribute('aria-expanded') !== 'true';
@@ -489,12 +667,21 @@
       document.getElementById('snapshot-included-disks').hidden = !open;
     });
     snapshotVmName = name;
+    requestRejectedOnce = false;
     const footer = document.getElementById('snapshot-modal-footer');
     footer.append(
       button('Take snapshot', saveSnapshot, 'pf-v6-c-button pf-m-primary'),
       button('Cancel', closeSnapshotModal, 'pf-v6-c-button pf-m-link'),
     );
     startDialogFocus('#snapshot-name');
+    snapshotEligibilityTimer = setInterval(syncSnapshotEligibility, 250);
+    if (snapshotScenario() === 'unavailable')
+      snapshotAvailabilityDemoTimer = setTimeout(() => {
+        snapshotAvailabilityRestore = { vm, previousStatus: vm.status };
+        vm.status = 'deleting';
+        syncSnapshotEligibility();
+        if (state.selectedVmName === vm.name) renderVmDetail();
+      }, 1000);
   };
 
   window.syncVmSnapshotAction = (vm) => {

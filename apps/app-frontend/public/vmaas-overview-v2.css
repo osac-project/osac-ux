@@ -315,6 +315,43 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
   padding: var(--pf-t--global--spacer--lg);
   text-align: center;
 }
+.vm-v2-snapshot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pf-t--global--spacer--md);
+}
+.vm-v2-snapshot-demo {
+  margin: 0;
+  font-size: var(--pf-t--global--font--size--body--sm);
+}
+.vm-v2-snapshot-context {
+  margin-top: var(--pf-t--global--spacer--sm);
+  overflow-wrap: anywhere;
+}
+body[data-vm-overview-v2] #snapshot-overlay button.pf-v6-c-button.pf-m-primary:disabled {
+  background: var(--pf-t--global--background--color--disabled--default) !important;
+  color: var(--pf-t--global--text--color--disabled) !important;
+  transition: none;
+  cursor: not-allowed;
+}
+.vm-v2-snapshot-result {
+  margin-bottom: var(--pf-t--global--spacer--md);
+}
+.vm-v2-snapshot-failure {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--xs);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pf-t--global--text--color--status--danger--default);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: var(--pf-t--global--spacer--xs);
+}
 @media (max-width: 800px) {
   .vm-v2-two-columns {
     grid-template-columns: 1fr;
