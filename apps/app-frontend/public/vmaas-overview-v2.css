@@ -140,9 +140,10 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
 }
 .vm-v2-card .vm-access-section {
   display: grid;
+  max-width: none;
   grid-template-columns: minmax(8rem, 25%) minmax(0, 1fr);
   column-gap: var(--pf-t--global--spacer--md);
-  align-items: start;
+  align-items: baseline;
   padding-block: var(--pf-t--global--spacer--sm);
   margin: 0;
 }
