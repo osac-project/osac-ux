@@ -345,13 +345,14 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
   list-style: none;
   cursor: pointer;
 }
-.vm-v2-snapshot-filter fieldset {
+.vm-v2-snapshot-filter .vm-v2-snapshot-filter-menu {
   position: absolute;
   z-index: var(--pf-t--global--z-index--sm);
   min-width: 14rem;
   padding: var(--pf-t--global--spacer--md);
   border: 0;
-  background: var(--pf-t--global--background--color--primary--default);
+  background: var(--pf-t--global--background--color--floating--default) !important;
+  isolation: isolate;
   box-shadow: var(--pf-t--global--box-shadow--md);
 }
 .vm-v2-snapshot-filter label {
@@ -363,6 +364,9 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
 .vm-v2-snapshot-tab {
   border: 0;
   box-shadow: none;
+}
+.vm-v2-snapshot-tab .vm-v2-card__title {
+  display: none;
 }
 .vm-v2-snapshot-demo {
   margin: 0;
