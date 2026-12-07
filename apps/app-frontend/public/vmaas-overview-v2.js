@@ -7,6 +7,7 @@
   const collapsedCards = new Map();
   const selectedTabs = new Map();
   const snapshotFilters = new Map();
+  let snapshotPopoverTrigger = null;
   let snapshotVmName = null;
   let snapshotTrigger = null;
   let cardMenuTrigger = null;
@@ -298,9 +299,37 @@
     );
     startDialogFocus('#snapshot-modal-footer .pf-m-link');
   };
+  const closeSnapshotPopover = (restoreFocus = false) => {
+    const trigger = snapshotPopoverTrigger;
+    document.getElementById('vm-v2-snapshot-popover')?.remove();
+    trigger?.setAttribute('aria-expanded', 'false');
+    snapshotPopoverTrigger = null;
+    if (restoreFocus && trigger?.isConnected) trigger.focus();
+  };
+  const openSnapshotPopover = (vm, snapshot, trigger) => {
+    if (snapshotPopoverTrigger === trigger) {
+      closeSnapshotPopover(true);
+      return;
+    }
+    closeSnapshotPopover();
+    closeDiskImagePopover();
+    closeCardMenu();
+    snapshotPopoverTrigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    const pop = document.createElement('div');
+    pop.id = 'vm-v2-snapshot-popover';
+    pop.className = 'pf-v6-c-popover pf-m-left';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-labelledby', 'vm-v2-snapshot-popover-title');
+    pop.innerHTML = `<div class="pf-v6-c-popover__arrow"></div><div class="pf-v6-c-popover__content"><button type="button" class="pf-v6-c-button pf-m-plain pf-v6-c-popover__close" id="vm-v2-snapshot-popover-close" aria-label="Close snapshot details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button><h3 class="pf-v6-c-popover__header" id="vm-v2-snapshot-popover-title">${escape(snapshot.name)}</h3><div class="pf-v6-c-popover__body"><dl class="vm-v2-snapshot-dl"><dt>Status</dt><dd>${snapshot.status === 'Succeeded' ? icon('check') : `<i class="fa-solid fa-${snapshot.status === 'Failed' ? 'circle-exclamation' : 'hourglass-half'}" aria-hidden="true"></i>`} ${escape(snapshot.status)}</dd><dt>Created</dt><dd>${escape(dateLabel(snapshot.created))}</dd><dt>Indications</dt><dd>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</dd>${snapshot.lastRestored ? `<dt>Last restored</dt><dd>${escape(dateLabel(snapshot.lastRestored))}</dd>` : ''}</dl>${snapshot.failureReason ? `<p>${escape(snapshot.failureReason)}</p>` : ''}${vm._snapshotRestorePending === snapshot.name ? '<p role="status">Restoring VM…</p>' : ''}</div></div>`;
+    document.body.append(pop);
+    pop.querySelector('button').addEventListener('click', () => closeSnapshotPopover(true));
+    positionDetailPopover(pop, trigger, 'vm-v2-snapshot-popover-close');
+  };
   const renderSnapshotRows = (vm) => {
     const body = document.getElementById('vm-v2-snapshot-rows');
     if (!body || body.dataset.vm !== vm.name) return;
+    const overview = (selectedTabs.get(vm.name) || 'overview') === 'overview';
     const snapshots = snapshotsFor(vm);
     body
       .closest('[data-vm-v2-card]')
@@ -318,14 +347,15 @@
       .map((snapshot, index) => ({ snapshot, index }))
       .filter(
         ({ snapshot }) =>
-          snapshot.name.toLowerCase().includes(filter.search.toLowerCase()) &&
-          (!filter.statuses.length || filter.statuses.includes(snapshot.status)),
+          overview ||
+          (snapshot.name.toLowerCase().includes(filter.search.toLowerCase()) &&
+            (!filter.statuses.length || filter.statuses.includes(snapshot.status))),
       );
     body.innerHTML = visible.length
       ? visible
           .map(
             ({ snapshot, index }) =>
-              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${vm._snapshotRestorePending === snapshot.name ? 'Restoring VM…' : snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td><td data-snapshot-actions="${index}"></td></tr>`,
+              `<tr><td><span class="vm-v2-snapshot-overview-icon" aria-label="${escape(snapshot.status)}">${snapshot.status === 'Succeeded' ? icon('check') : `<i class="fa-solid fa-${snapshot.status === 'Failed' ? 'circle-exclamation' : 'hourglass-half'}" aria-hidden="true"></i>`}</span><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" aria-haspopup="dialog" aria-expanded="false" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${vm._snapshotRestorePending === snapshot.name ? 'Restoring VM…' : snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td><td data-snapshot-actions="${index}"></td></tr>`,
           )
           .join('')
       : `<tr><td colspan="6" class="vm-v2-snapshot-empty">${snapshots.length ? 'No snapshots match your filters' : 'No snapshots yet'}</td></tr>`;
@@ -362,7 +392,9 @@
       .querySelectorAll('[data-snapshot-details]')
       .forEach((trigger) =>
         trigger.addEventListener('click', () =>
-          openSnapshotDetails(vm, snapshots[Number(trigger.dataset.snapshotDetails)], trigger),
+          overview
+            ? openSnapshotPopover(vm, snapshots[Number(trigger.dataset.snapshotDetails)], trigger)
+            : openSnapshotDetails(vm, snapshots[Number(trigger.dataset.snapshotDetails)], trigger),
         ),
       );
   };
@@ -1169,6 +1201,7 @@
       tab.setAttribute('aria-controls', cards.id);
     });
     const selectTab = (key) => {
+      closeSnapshotPopover();
       cards.setAttribute('aria-labelledby', `vm-v2-tab-${key}`);
       selectedTabs.set(vm.name, key);
       tabs.querySelectorAll('[data-vm-v2-tab]').forEach((tab) => {
@@ -1187,6 +1220,7 @@
           key === 'snapshots' && section.dataset.vmV2Card === 'snapshots',
         );
       });
+      renderSnapshotRows(vm);
     };
     tabs
       .querySelectorAll('[data-vm-v2-tab]')
@@ -1221,12 +1255,18 @@
 
   document.addEventListener('click', (event) => {
     if (
+      !event.target.closest('#vm-v2-snapshot-popover') &&
+      !event.target.closest('[data-snapshot-details]')
+    )
+      closeSnapshotPopover();
+    if (
       !event.target.closest('#vm-v2-card-menu') &&
       !event.target.closest('[aria-label^="Actions for"]')
     )
       closeCardMenu();
   });
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && snapshotPopoverTrigger) closeSnapshotPopover(true);
     if (event.key === 'Escape' && cardMenuTrigger) {
       const trigger = cardMenuTrigger;
       closeCardMenu();

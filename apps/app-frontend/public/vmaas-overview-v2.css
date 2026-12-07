@@ -369,6 +369,68 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
 .vm-v2-snapshot-tab .vm-v2-card__title {
   display: none;
 }
+.vm-v2-snapshot-overview-icon {
+  display: none;
+}
+.vm-v2-card[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) .overview-table {
+  table-layout: auto;
+}
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) .vm-v2-snapshot-toolbar,
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) thead,
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td:nth-child(3),
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td:nth-child(4),
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td:nth-child(5) {
+  display: none;
+}
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) .vm-v2-snapshot-overview-icon {
+  display: inline-block;
+  margin-inline-end: var(--pf-t--global--spacer--sm);
+}
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td {
+  padding-block: var(--pf-t--global--spacer--xs);
+  border: 0;
+}
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td:first-child,
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td:nth-child(2) {
+  padding-inline-start: var(--pf-t--global--spacer--sm);
+  white-space: nowrap;
+  color: var(--pf-t--global--text--color--subtle);
+}
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td:nth-child(2)::before {
+  content: '(';
+}
+[data-vm-v2-card='snapshots']:not(.vm-v2-snapshot-tab) td:nth-child(2)::after {
+  content: ')';
+}
+#vm-v2-snapshot-popover {
+  display: block;
+  position: fixed;
+  z-index: var(--pf-t--global--z-index--2xl);
+  width: min(24rem, calc(100vw - 1rem));
+  background: var(--pf-t--global--background--color--floating--default);
+}
+#vm-v2-snapshot-popover .pf-v6-c-popover__header {
+  font-size: var(--pf-t--global--font--size--body--default);
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+  overflow-wrap: anywhere;
+  padding-inline-end: var(--pf-t--global--spacer--xl);
+}
+.vm-v2-snapshot-dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--pf-t--global--spacer--md);
+  margin: 0;
+}
+.vm-v2-snapshot-dl dt {
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+.vm-v2-snapshot-dl dd {
+  margin: 0;
+}
 .vm-v2-snapshot-demo {
   margin: 0;
   font-size: var(--pf-t--global--font--size--body--sm);
