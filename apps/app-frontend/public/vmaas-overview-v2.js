@@ -46,15 +46,18 @@
   };
   const snapshotAllowed = (vm) =>
     !!getActiveRole().canPower &&
+    !vm._snapshotRestorePending &&
     vm.status !== 'deleting' &&
     !['starting', 'stopping', 'restarting'].includes(vm.status) &&
     !isPowerOperationBusy(vm);
   const snapshotDisabledReason = (vm) =>
     !getActiveRole().canPower
       ? 'You do not have permission to take snapshots'
-      : vm.status === 'deleting'
-        ? 'Snapshots are unavailable while the VM is being deleted'
-        : 'Wait for the current power operation to finish';
+      : vm._snapshotRestorePending
+        ? 'Wait for snapshot restoration to finish'
+        : vm.status === 'deleting'
+          ? 'Snapshots are unavailable while the VM is being deleted'
+          : 'Wait for the current power operation to finish';
   const dateLabel = (timestamp) =>
     new Date(timestamp).toLocaleString('en-GB', {
       dateStyle: 'medium',
@@ -247,6 +250,54 @@
       ];
     return canonical.snapshots;
   };
+  const restoreUnavailableReason = (vm, snapshot) => {
+    const current = VMS.find((item) => item.name === vm.name);
+    if (!getActiveRole().canPower) return 'You do not have permission to restore snapshots';
+    if (!current) return 'This VM is no longer available';
+    if (current._snapshotRestorePending) return 'Wait for snapshot restoration to finish';
+    if (current.status !== 'stopped' || isPowerOperationBusy(current))
+      return 'Stop the VM before restoring this snapshot';
+    if (snapshot.status !== 'Succeeded') return 'Only successful snapshots can be restored';
+    if (!snapshotsFor(current).includes(snapshot)) return 'This snapshot is no longer available';
+    return '';
+  };
+  const openRestoreSnapshot = (vm, snapshot, trigger) => {
+    if (restoreUnavailableReason(vm, snapshot)) return;
+    showDialog(
+      'Restore snapshot',
+      `<div class="vm-v2-form"><p>Restore <strong>${escape(vm.name)}</strong> from <strong>${escape(snapshot.name)}</strong>?</p><p>Changes made after this snapshot will be lost. To keep the VM’s current state, take another snapshot before restoring.</p><p id="snapshot-restore-error" class="vm-v2-error" role="alert" hidden></p></div>`,
+      trigger,
+      vm.name,
+    );
+    document.getElementById('snapshot-modal-footer').append(
+      button(
+        'Restore',
+        () => {
+          const reason = restoreUnavailableReason(vm, snapshot);
+          if (reason) {
+            document.getElementById('snapshot-restore-error').hidden = false;
+            document.getElementById('snapshot-restore-error').textContent = `${reason}.`;
+            return;
+          }
+          const current = VMS.find((item) => item.name === vm.name);
+          current._snapshotRestorePending = snapshot.name;
+          closeSnapshotModal();
+          renderVmDetail();
+          toast('Snapshot restoration started.', 'info');
+          // Simulated prototype result; production must wait for backend confirmation.
+          setTimeout(() => {
+            current._snapshotRestorePending = null;
+            snapshot.lastRestored = Date.now();
+            if (state.selectedVmName === current.name) renderVmDetail();
+            toast(`VM “${current.name}” restored from snapshot. The VM is stopped.`, 'success');
+          }, 4000);
+        },
+        'pf-v6-c-button pf-m-primary',
+      ),
+      button('Cancel', closeSnapshotModal, 'pf-v6-c-button pf-m-link'),
+    );
+    startDialogFocus('#snapshot-modal-footer .pf-m-link');
+  };
   const renderSnapshotRows = (vm) => {
     const body = document.getElementById('vm-v2-snapshot-rows');
     if (!body || body.dataset.vm !== vm.name) return;
@@ -274,7 +325,7 @@
       ? visible
           .map(
             ({ snapshot, index }) =>
-              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td><td data-snapshot-actions="${index}"></td></tr>`,
+              `<tr><td><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${vm._snapshotRestorePending === snapshot.name ? 'Restoring VM…' : snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td><td data-snapshot-actions="${index}"></td></tr>`,
           )
           .join('')
       : `<tr><td colspan="6" class="vm-v2-snapshot-empty">${snapshots.length ? 'No snapshots match your filters' : 'No snapshots yet'}</td></tr>`;
@@ -283,16 +334,25 @@
       cell.append(
         cardKebab(`snapshot ${snapshot.name}`, () => [
           {
+            label: 'Restore VM from snapshot',
+            disabled: !!restoreUnavailableReason(vm, snapshot),
+            reason: restoreUnavailableReason(vm, snapshot),
+            run: () => openRestoreSnapshot(vm, snapshot, cell.querySelector('button')),
+          },
+          {
             label: 'Delete',
             disabled:
               !getActiveRole().canPower ||
+              !!vm._snapshotRestorePending ||
               vm.status === 'deleting' ||
               snapshot.status === 'In progress',
             reason: !getActiveRole().canPower
               ? 'You do not have permission to delete snapshots'
-              : vm.status === 'deleting'
-                ? 'Changes are unavailable while the VM is being deleted'
-                : 'Wait for snapshot creation to finish',
+              : vm._snapshotRestorePending
+                ? 'Wait for snapshot restoration to finish'
+                : vm.status === 'deleting'
+                  ? 'Changes are unavailable while the VM is being deleted'
+                  : 'Wait for snapshot creation to finish',
             run: () => openDeleteSnapshot(vm, snapshot, cell.querySelector('button')),
           },
         ]),
@@ -319,6 +379,7 @@
         () => {
           if (
             !getActiveRole().canPower ||
+            vm._snapshotRestorePending ||
             vm.status === 'deleting' ||
             snapshot.status === 'In progress'
           )
@@ -1146,6 +1207,16 @@
     });
     selectTab(selectedTabs.get(vm.name) || 'overview');
     renderSnapshotRows(vm);
+    if (vm._snapshotRestorePending) {
+      root
+        .querySelectorAll(
+          '.ethan-detail-header__actions button, .vm-v2-card__actions button, [data-edit-compute], .vm-edit-inline',
+        )
+        .forEach((control) => {
+          control.disabled = true;
+          control.title = 'Wait for snapshot restoration to finish';
+        });
+    }
   };
 
   document.addEventListener('click', (event) => {
