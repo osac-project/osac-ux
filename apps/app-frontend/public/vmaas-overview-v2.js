@@ -531,7 +531,10 @@
     if (vmName) {
       const context = document.createElement('p');
       context.id = 'snapshot-vm-context';
-      context.className = 'pf-v6-c-modal-box__description vm-v2-snapshot-context';
+      context.className =
+        title === 'Take snapshot'
+          ? 'pf-v6-screen-reader'
+          : 'pf-v6-c-modal-box__description vm-v2-snapshot-context';
       context.textContent = `VM: ${vmName}`;
       document.querySelector('#snapshot-overlay .pf-v6-c-modal-box__header').append(context);
       dialog.setAttribute('aria-describedby', context.id);
