@@ -20,12 +20,14 @@
     'request-rejected': 'Couldn’t start',
     'creation-failed': 'Failed during creation',
     unavailable: 'VM becomes unavailable',
+    'config-only': 'Configuration only',
+    'partial-disks': 'Unsupported user disk',
+    'no-agent': 'Guest agent unavailable',
+    'restore-failed': 'Restore fails',
   };
   const snapshotScenario = () => {
     const value = new URLSearchParams(location.search).get('snapshotDemo');
-    return value === 'deadline-expired' || Object.hasOwn(SNAPSHOT_DEMO_SCENARIOS, value)
-      ? value
-      : 'success';
+    return Object.hasOwn(SNAPSHOT_DEMO_SCENARIOS, value) ? value : 'success';
   };
   const escape = (value) =>
     String(value ?? '').replace(
@@ -46,17 +48,37 @@
     element.addEventListener('click', callback);
     return element;
   };
+  const snapshotCanManage = (vm) =>
+    typeof vm.canManage === 'boolean' ? vm.canManage : !!getActiveRole().canEditConfig;
+  const snapshotBusyReason = (vm) => {
+    const current = VMS.find((item) => item.name === vm.name) || vm;
+    return current._snapshotRestorePending
+      ? 'Wait for snapshot restoration to finish'
+      : current._snapshotCreatePending
+        ? 'Wait for snapshot creation to finish'
+        : '';
+  };
+  window.vmSnapshotManagementBusyReason = (name) => {
+    const vm = VMS.find((item) => item.name === name);
+    return vm ? snapshotBusyReason(vm) : '';
+  };
+  const snapshotGuestAgentMissing = (vm) =>
+    vm.guestAgentConnected === false || snapshotScenario() === 'no-agent';
+  const snapshotRunningNotice = (vm) =>
+    vm.status === 'running'
+      ? `<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM</h3>${snapshotGuestAgentMissing(vm) ? '<div class="pf-v6-c-alert__description">The guest agent is unavailable. This snapshot will be crash-consistent: disk writes inside the VM won’t be paused.</div>' : ''}</div>`
+      : '';
   const snapshotAllowed = (vm) =>
-    !!getActiveRole().canPower &&
-    !vm._snapshotRestorePending &&
+    snapshotCanManage(vm) &&
+    !snapshotBusyReason(vm) &&
     vm.status !== 'deleting' &&
     !['starting', 'stopping', 'restarting'].includes(vm.status) &&
     !isPowerOperationBusy(vm);
   const snapshotDisabledReason = (vm) =>
-    !getActiveRole().canPower
+    !snapshotCanManage(vm)
       ? 'You do not have permission to take snapshots'
-      : vm._snapshotRestorePending
-        ? 'Wait for snapshot restoration to finish'
+      : snapshotBusyReason(vm)
+        ? snapshotBusyReason(vm)
         : vm.status === 'deleting'
           ? 'Snapshots are unavailable while the VM is being deleted'
           : 'Wait for the current power operation to finish';
@@ -212,20 +234,26 @@
 
   const snapshotDisks = (vm) => {
     const enriched = enrichVm(vm);
-    const source = enriched.disks?.length ? enriched.disks : [];
+    const source = (enriched.disks || []).filter(
+      (disk) => !/cloud.?init|sysprep/i.test(normalizeDisk(disk).name),
+    );
     return source.map((disk, index) => {
       const detail = normalizeDisk(disk);
-      const excluded = disk.snapshotSupported === false || /cloud.?init|sysprep/i.test(detail.name);
+      const excluded =
+        disk.snapshotSupported === false ||
+        disk.storageClassSupportsSnapshots === false ||
+        snapshotScenario() === 'config-only' ||
+        (snapshotScenario() === 'partial-disks' && index === source.length - 1);
       const label =
         detail.bootable || /rootdisk/i.test(detail.name)
           ? 'Boot disk'
-          : excluded
-            ? detail.name
-            : `Additional disk ${source.slice(0, index + 1).filter((item) => !normalizeDisk(item).bootable).length}`;
+          : `Additional disk ${source.slice(0, index + 1).filter((item) => !normalizeDisk(item).bootable).length}`;
       return {
         label,
         supported: !excluded,
-        reason: disk.snapshotUnsupportedReason || 'Snapshots are not supported for this disk type.',
+        reason:
+          disk.snapshotUnsupportedReason ||
+          'The storage class for this disk does not support snapshots.',
         size: typeof disk.size === 'number' ? `${disk.size} ${disk.unit || 'GiB'}` : '',
       };
     });
@@ -239,6 +267,7 @@
           name: `${vm.name}-snapshot-20261203-121154`,
           created: Date.parse('2026-12-03T11:11:54Z'),
           status: 'Succeeded',
+          ready: true,
           description: 'Before configuration changes',
           disks: snapshotDisks(vm).filter((disk) => disk.supported),
         },
@@ -246,6 +275,7 @@
           name: `${vm.name}-snapshot-20261203-121155`,
           created: Date.parse('2026-12-03T11:11:55Z'),
           status: 'Succeeded',
+          ready: true,
           description: 'Before an application update',
           disks: snapshotDisks(vm).filter((disk) => disk.supported),
         },
@@ -254,12 +284,13 @@
   };
   const restoreUnavailableReason = (vm, snapshot) => {
     const current = VMS.find((item) => item.name === vm.name);
-    if (!getActiveRole().canPower) return 'You do not have permission to restore snapshots';
+    if (!snapshotCanManage(vm)) return 'You do not have permission to restore snapshots';
     if (!current) return 'This VM is no longer available';
-    if (current._snapshotRestorePending) return 'Wait for snapshot restoration to finish';
+    if (snapshotBusyReason(current)) return snapshotBusyReason(current);
     if (current.status !== 'stopped' || isPowerOperationBusy(current))
       return 'Stop the VM before restoring this snapshot';
-    if (snapshot.status !== 'Succeeded') return 'Only successful snapshots can be restored';
+    if (snapshot.status !== 'Succeeded' || snapshot.ready !== true)
+      return 'Only Ready snapshots can be restored';
     if (!snapshotsFor(current).includes(snapshot)) return 'This snapshot is no longer available';
     return '';
   };
@@ -283,15 +314,28 @@
           }
           const current = VMS.find((item) => item.name === vm.name);
           current._snapshotRestorePending = snapshot.name;
+          current._snapshotRestoreError = null;
+          const restoreFails = snapshotScenario() === 'restore-failed';
           closeSnapshotModal();
           renderVmDetail();
           toast('Snapshot restoration started.', 'info');
           // Simulated prototype result; production must wait for backend confirmation.
           setTimeout(() => {
             current._snapshotRestorePending = null;
-            snapshot.lastRestored = Date.now();
+            if (restoreFails)
+              current._snapshotRestoreError = {
+                snapshotName: snapshot.name,
+                message:
+                  'The VM wasn’t fully restored. Its previous disk data may no longer be available. Restore this snapshot again.',
+              };
+            else snapshot.lastRestored = Date.now();
             if (state.selectedVmName === current.name) renderVmDetail();
-            toast(`VM “${current.name}” restored from snapshot. The VM is stopped.`, 'success');
+            toast(
+              restoreFails
+                ? 'VM restoration failed. Open the Snapshots tab to try again.'
+                : `VM “${current.name}” restored from snapshot. The VM is stopped.`,
+              restoreFails ? 'danger' : 'success',
+            );
           }, 4000);
         },
         'pf-v6-c-button pf-m-primary',
@@ -373,17 +417,19 @@
           {
             label: 'Delete',
             disabled:
-              !getActiveRole().canPower ||
-              !!vm._snapshotRestorePending ||
+              !snapshotCanManage(vm) ||
+              !!snapshotBusyReason(vm) ||
               vm.status === 'deleting' ||
               snapshot.status === 'In progress',
-            reason: !getActiveRole().canPower
+            reason: !snapshotCanManage(vm)
               ? 'You do not have permission to delete snapshots'
-              : vm._snapshotRestorePending
-                ? 'Wait for snapshot restoration to finish'
+              : snapshotBusyReason(vm)
+                ? snapshotBusyReason(vm)
                 : vm.status === 'deleting'
                   ? 'Changes are unavailable while the VM is being deleted'
-                  : 'Wait for snapshot creation to finish',
+                  : snapshot.status === 'In progress'
+                    ? 'Wait for snapshot creation to finish'
+                    : '',
             run: () => openDeleteSnapshot(vm, snapshot, cell.querySelector('button')),
           },
         ]),
@@ -411,8 +457,8 @@
         'Delete',
         () => {
           if (
-            !getActiveRole().canPower ||
-            vm._snapshotRestorePending ||
+            !snapshotCanManage(vm) ||
+            snapshotBusyReason(vm) ||
             vm.status === 'deleting' ||
             snapshot.status === 'In progress'
           )
@@ -452,26 +498,14 @@
     )
       .map(
         ([value, label]) =>
-          `<option value="${value}" ${(snapshotScenario() === 'deadline-expired' ? 'creation-failed' : snapshotScenario()) === value ? 'selected' : ''}>${label}</option>`,
+          `<option value="${value}" ${snapshotScenario() === value ? 'selected' : ''}>${label}</option>`,
       )
-      .join(
-        '',
-      )}</select><label data-snapshot-failure-reason ${['creation-failed', 'deadline-expired'].includes(snapshotScenario()) ? '' : 'hidden'}>Failure reason <select aria-label="Snapshot demo failure reason"><option value="creation-failed">Storage problem</option><option value="deadline-expired" ${snapshotScenario() === 'deadline-expired' ? 'selected' : ''}>Time limit exceeded</option></select></label>`;
+      .join('')}</select>`;
     demo.querySelector('select').addEventListener('change', (event) => {
       const url = new URL(location.href);
       url.searchParams.set('snapshotDemo', event.target.value);
       history.replaceState(null, '', url);
-      demo.querySelector('[data-snapshot-failure-reason]').hidden =
-        event.target.value !== 'creation-failed';
-      demo.querySelector('[aria-label="Snapshot demo failure reason"]').value = 'creation-failed';
     });
-    demo
-      .querySelector('[aria-label="Snapshot demo failure reason"]')
-      .addEventListener('change', (event) => {
-        const url = new URL(location.href);
-        url.searchParams.set('snapshotDemo', event.target.value);
-        history.replaceState(null, '', url);
-      });
     actions.append(demo, take);
     const toolbar = document.createElement('div');
     toolbar.className = 'vm-v2-snapshot-toolbar';
@@ -497,7 +531,29 @@
       });
       renderSnapshotRows(vm);
     });
-    const section = card(vm, 'snapshots', 'Snapshots', [toolbar, table], actions);
+    const operation = document.createElement('div');
+    operation.className = 'vm-v2-snapshot-operation';
+    if (vm._snapshotRestoreError) {
+      const failed = snapshotsFor(vm).find(
+        (item) => item.name === vm._snapshotRestoreError.snapshotName,
+      );
+      operation.innerHTML = `<div class="pf-v6-c-alert pf-m-danger pf-m-inline" role="alert">${snapshotAlertHtml('VM restoration failed', `${vm._snapshotRestoreError.message} Snapshot: ${vm._snapshotRestoreError.snapshotName}`)}<div class="pf-v6-c-alert__action-group"></div></div>`;
+      if (failed) {
+        const retry = button('Retry restore', (event) =>
+          openRestoreSnapshot(vm, failed, event.currentTarget),
+        );
+        retry.disabled = !!restoreUnavailableReason(vm, failed);
+        retry.title = restoreUnavailableReason(vm, failed);
+        operation.querySelector('.pf-v6-c-alert__action-group').append(retry);
+      }
+    }
+    if (snapshotBusyReason(vm)) {
+      operation.insertAdjacentHTML(
+        'beforeend',
+        `<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">${vm._snapshotRestorePending ? 'Restoring VM from snapshot' : 'Creating snapshot'}</h3><div class="pf-v6-c-alert__description">${escape(vm._snapshotRestorePending || vm._snapshotCreatePending)}. VM management actions are unavailable until this operation finishes.</div></div>`,
+      );
+    }
+    const section = card(vm, 'snapshots', 'Snapshots', [operation, toolbar, table], actions);
     return section;
   };
 
@@ -592,12 +648,9 @@
     if (!vm || vm.status !== 'running')
       document.querySelector('#snapshot-modal-body .pf-m-info')?.remove();
     else if (!document.querySelector('#snapshot-modal-body .pf-m-info')) {
-      const notice = document.createElement('div');
-      notice.className = 'pf-v6-c-alert pf-m-info pf-m-inline';
-      notice.setAttribute('role', 'status');
-      notice.innerHTML =
-        '<div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM</h3>';
-      document.querySelector('#snapshot-modal-body .vm-v2-form').prepend(notice);
+      document
+        .querySelector('#snapshot-modal-body .vm-v2-form')
+        .insertAdjacentHTML('afterbegin', snapshotRunningNotice(vm));
     }
     if (!allowed) {
       const reason = vm
@@ -621,13 +674,18 @@
   };
 
   const canEditAccess = (vm) =>
-    !!getActiveRole().canEditConfig && vm.status !== 'deleting' && !/win/i.test(vm.os || '');
+    !!getActiveRole().canEditConfig &&
+    !snapshotBusyReason(vm) &&
+    vm.status !== 'deleting' &&
+    !/win/i.test(vm.os || '');
 
   const openExternalIpEditor = (vm, trigger) => {
     const current = VMS.find((item) => item.name === vm.name);
     if (
       !current ||
-      !canEditAccess(current) ||
+      !getActiveRole().canEditConfig ||
+      !!snapshotBusyReason(current) ||
+      current.status === 'deleting' ||
       current.autoAttachExternalIp ||
       ['attaching', 'detaching'].includes(vmExternalIpStatus(current))
     )
@@ -763,7 +821,7 @@
   const openSnapshotDetails = (vm, snapshot, trigger) => {
     showDialog(
       'Snapshot details',
-      `${snapshot.status === 'Failed' ? `<div class="pf-v6-c-alert pf-m-danger pf-m-inline vm-v2-snapshot-result" role="alert">${snapshotAlertHtml(snapshot.failureKind === 'timeout' ? 'Snapshot timed out' : 'Snapshot failed', snapshot.failureReason || 'We couldn’t create this snapshot. Try taking another snapshot.')}</div>` : ''}<dl class="pf-v6-c-description-list"><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Name</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.name)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Status</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.status)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Description</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.description || 'Not provided')}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Included disks</dt><dd class="pf-v6-c-description-list__description">${(snapshot.disks || []).map((disk) => escape(disk.label)).join(', ') || 'None'}</dd></div></dl>`,
+      `${snapshot.status === 'Failed' ? `<div class="pf-v6-c-alert pf-m-danger pf-m-inline vm-v2-snapshot-result" role="alert">${snapshotAlertHtml('Snapshot failed', snapshot.failureReason || 'We couldn’t create this snapshot. Try taking another snapshot.')}</div>` : ''}<dl class="pf-v6-c-description-list"><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Name</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.name)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Status</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.status)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Description</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.description || 'Not provided')}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Included disks</dt><dd class="pf-v6-c-description-list__description">${(snapshot.disks || []).map((disk) => escape(disk.label)).join(', ') || 'None'}</dd></div></dl>`,
       trigger,
       vm.name,
     );
@@ -776,9 +834,6 @@
           requestAnimationFrame(() =>
             openSnapshotModal(vm.name, source, {
               description: snapshot.description,
-              deadlineSeconds: snapshot.deadlineSeconds,
-              deadlineValue: snapshot.deadlineValue,
-              deadlineUnit: snapshot.deadlineUnit,
             }),
           );
         },
@@ -810,19 +865,8 @@
           : '';
     document.getElementById('snapshot-name-error').textContent = message;
     input.setAttribute('aria-invalid', String(!!message));
-    const deadline = document.getElementById('snapshot-deadline');
-    const invalidDeadline =
-      deadline &&
-      deadline.value !== '' &&
-      (!Number.isFinite(Number(deadline.value)) ||
-        Number(deadline.value) <= 0 ||
-        !Number.isInteger(Number(deadline.value)));
-    if (deadline) deadline.setAttribute('aria-invalid', String(!!invalidDeadline));
-    document.getElementById('snapshot-deadline-error').textContent = invalidDeadline
-      ? 'Enter a whole number greater than 0.'
-      : '';
-    if (message || invalidDeadline) {
-      (message ? input : deadline).focus();
+    if (message) {
+      input.focus();
       return false;
     }
     return true;
@@ -845,43 +889,36 @@
       description: document.getElementById('snapshot-description').value.trim(),
       created: Date.now(),
       status: 'In progress',
+      ready: false,
+      indications:
+        vm.status === 'running'
+          ? snapshotGuestAgentMissing(vm)
+            ? ['Online', 'Crash-consistent']
+            : ['Online']
+          : [],
       disks: snapshotDisks(vm).filter((disk) => disk.supported),
     };
-    const deadline = document.getElementById('snapshot-deadline').value;
-    if (deadline) {
-      snapshot.deadlineValue = Number(deadline);
-      snapshot.deadlineUnit = Number(document.getElementById('snapshot-deadline-unit').value);
-      snapshot.deadlineSeconds = snapshot.deadlineValue * snapshot.deadlineUnit;
-    }
     snapshotsFor(vm).unshift(snapshot);
+    vm._snapshotCreatePending = snapshot.name;
     closeSnapshotModal();
-    renderSnapshotRows(vm);
+    renderVmDetail();
     toast('Snapshot creation started.');
-    const deadlineMs = snapshot.deadlineSeconds
-      ? snapshot.deadlineSeconds * 1000
-      : scenario === 'deadline-expired'
-        ? 2000
-        : Infinity;
-    const duration = scenario === 'deadline-expired' ? Math.max(4000, deadlineMs + 1000) : 4000;
-    const expired = deadlineMs < duration;
-    setTimeout(
-      () => {
-        snapshot.status = expired || scenario === 'creation-failed' ? 'Failed' : 'Succeeded';
-        if (snapshot.status === 'Failed') snapshot.failureKind = expired ? 'timeout' : 'storage';
-        if (snapshot.status === 'Failed')
-          snapshot.failureReason = expired
-            ? 'The snapshot didn’t finish within the selected time limit. Take another snapshot with a longer deadline.'
-            : 'A storage problem prevented this snapshot from completing. Take another snapshot.';
-        renderSnapshotRows(vm);
-        toast(
-          snapshot.status === 'Succeeded'
-            ? `Snapshot “${snapshot.name}” created.`
-            : `Snapshot “${snapshot.name}” failed. Open its details for more information.`,
-          snapshot.status === 'Succeeded' ? 'success' : 'danger',
-        );
-      },
-      Math.min(duration, deadlineMs),
-    );
+    // Simulated result; readiness and failure in production must come from the API.
+    setTimeout(() => {
+      vm._snapshotCreatePending = null;
+      snapshot.status = scenario === 'creation-failed' ? 'Failed' : 'Succeeded';
+      snapshot.ready = snapshot.status === 'Succeeded';
+      if (!snapshot.ready)
+        snapshot.failureReason =
+          'A storage problem prevented this snapshot from completing. Take another snapshot.';
+      if (state.selectedVmName === vm.name) renderVmDetail();
+      toast(
+        snapshot.ready
+          ? `Snapshot “${snapshot.name}” created.`
+          : `Snapshot “${snapshot.name}” failed. Open its details for more information.`,
+        snapshot.ready ? 'success' : 'danger',
+      );
+    }, 4000);
   };
   const openSnapshotModal = (name, trigger, draft = {}) => {
     const vm = VMS.find((item) => item.name === name);
@@ -902,19 +939,12 @@
       proposedName = `${baseName}-${suffix}`;
     showDialog(
       'Take snapshot',
-      `<div class="vm-v2-form">${vm.status === 'running' ? '<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM</h3></div>' : ''}<div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-name">Name <span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></label><span class="pf-v6-c-form-control"><input id="snapshot-name" required aria-describedby="snapshot-name-error" value="${escape(proposedName)}" /></span><div class="vm-v2-error" id="snapshot-name-error" aria-live="polite"></div></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-description">Description</label><span class="pf-v6-c-form-control"><textarea id="snapshot-description" rows="3"></textarea></span></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-deadline">Deadline</label><div class="vm-v2-deadline"><span class="pf-v6-c-form-control"><input id="snapshot-deadline" type="number" min="1" step="1" aria-describedby="snapshot-deadline-help snapshot-deadline-error" /></span><span class="pf-v6-c-form-control"><select id="snapshot-deadline-unit" aria-label="Deadline unit"><option value="1">Seconds (s)</option><option value="60">Minutes (min)</option><option value="3600">Hours (h)</option></select>${selectUtilities}</span></div><p class="form-helper" id="snapshot-deadline-help">Optional. Set a time limit for snapshot creation.</p><div class="vm-v2-error" id="snapshot-deadline-error" aria-live="polite"></div></div>${included.length ? `<div class="pf-v6-c-expandable-section vm-v2-snapshot-disks"><button type="button" class="pf-v6-c-button pf-m-plain vm-v2-disks-toggle" id="snapshot-disks-toggle" aria-expanded="false" aria-controls="snapshot-included-disks">${icon('caret')}<span>Disks included in this snapshot (${included.length})</span></button><ul class="vm-v2-disk-list" id="snapshot-included-disks" hidden>${included.map((disk) => `<li>${escape(disk.label)}${disk.size ? ` — ${escape(disk.size)}` : ''}</li>`).join('')}</ul></div>` : '<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">No disks included in this snapshot</h3></div>'}${excluded.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Some disks won’t be included</h3><div class="pf-v6-c-alert__description"><ul class="pf-v6-c-list">${excluded.map((disk) => `<li><strong>${escape(disk.label)}</strong> — ${escape(disk.reason)}</li>`).join('')}</ul></div></div>` : ''}</div>`,
+      `<div class="vm-v2-form">${snapshotRunningNotice(vm)}<div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-name">Name <span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></label><span class="pf-v6-c-form-control"><input id="snapshot-name" required aria-describedby="snapshot-name-error" value="${escape(proposedName)}" /></span><div class="vm-v2-error" id="snapshot-name-error" aria-live="polite"></div></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-description">Description</label><span class="pf-v6-c-form-control"><textarea id="snapshot-description" rows="3"></textarea></span></div>${included.length ? `<div class="pf-v6-c-expandable-section vm-v2-snapshot-disks"><button type="button" class="pf-v6-c-button pf-m-plain vm-v2-disks-toggle" id="snapshot-disks-toggle" aria-expanded="false" aria-controls="snapshot-included-disks">${icon('caret')}<span>Disks included in this snapshot (${included.length})</span></button><ul class="vm-v2-disk-list" id="snapshot-included-disks" hidden>${included.map((disk) => `<li>${escape(disk.label)}${disk.size ? ` — ${escape(disk.size)}` : ''}</li>`).join('')}</ul></div>` : '<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Configuration-only snapshot</h3><div class="pf-v6-c-alert__description">Only the VM configuration will be saved. No disks will be included.</div></div>'}${excluded.length && included.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Some disks won’t be included</h3><div class="pf-v6-c-alert__description"><ul class="pf-v6-c-list">${excluded.map((disk) => `<li><strong>${escape(disk.label)}</strong> — ${escape(disk.reason)}</li>`).join('')}</ul></div></div>` : ''}</div>`,
       trigger,
       vm.name,
     );
     if (draft.description)
       document.getElementById('snapshot-description').value = draft.description;
-    if (draft.deadlineValue) {
-      document.getElementById('snapshot-deadline').value = draft.deadlineValue;
-      document.getElementById('snapshot-deadline-unit').value = draft.deadlineUnit || 1;
-    } else if (draft.deadlineSeconds)
-      document.getElementById('snapshot-deadline').value = draft.deadlineSeconds;
-    else if (snapshotScenario() === 'deadline-expired')
-      document.getElementById('snapshot-deadline').value = '2';
     document.getElementById('snapshot-disks-toggle')?.addEventListener('click', (event) => {
       const toggle = event.currentTarget;
       const open = toggle.getAttribute('aria-expanded') !== 'true';
@@ -962,6 +992,13 @@
     trigger.disabled = !snapshotAllowed(vm);
     if (trigger.disabled) trigger.title = snapshotDisabledReason(vm);
     row.replaceChildren(trigger);
+    if (snapshotBusyReason(vm))
+      document
+        .querySelectorAll('#vm-kebab-menu button:not([data-action="console"])')
+        .forEach((control) => {
+          control.disabled = true;
+          control.title = snapshotBusyReason(vm);
+        });
   };
 
   window.renderVmOverviewV2 = (vm, root) => {
@@ -1229,7 +1266,7 @@
       cards.querySelectorAll('[data-vm-v2-card]').forEach((section) => {
         section.hidden =
           key === 'overview'
-            ? section.dataset.vmV2Card === 'diagnostics'
+            ? ['diagnostics', 'snapshots'].includes(section.dataset.vmV2Card)
             : section.dataset.vmV2Card !== key;
         section.classList.toggle(
           'vm-v2-snapshot-tab',
@@ -1264,14 +1301,14 @@
     });
     selectTab(selectedTabs.get(vm.name) || 'overview');
     renderSnapshotRows(vm);
-    if (vm._snapshotRestorePending) {
+    if (snapshotBusyReason(vm)) {
       root
         .querySelectorAll(
-          '.ethan-detail-header__actions button, .vm-v2-card__actions button, [data-edit-compute], .vm-edit-inline',
+          '[data-vm-action], #vm-detail-actions-btn, .vm-v2-card__actions button, [data-edit-compute], .vm-edit-inline, [data-ip-toggle], [aria-label^="Actions for"], [data-alert-resize-again], [data-alert-retry-attachment]',
         )
         .forEach((control) => {
           control.disabled = true;
-          control.title = 'Wait for snapshot restoration to finish';
+          control.title = snapshotBusyReason(vm);
         });
     }
   };
