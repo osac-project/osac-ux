@@ -311,6 +311,7 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
 }
 .vm-v2-snapshot-name {
   overflow-wrap: anywhere;
+  text-align: left;
 }
 .vm-v2-snapshot-empty {
   padding: var(--pf-t--global--spacer--lg);
