@@ -498,9 +498,6 @@
       renderSnapshotRows(vm);
     });
     const section = card(vm, 'snapshots', 'Snapshots', [toolbar, table], actions);
-    const heading = section.querySelector('.vm-v2-card__title');
-    heading.textContent = 'Snapshots';
-    section.querySelector('.pf-v6-c-card__body').hidden = false;
     return section;
   };
 
@@ -1238,6 +1235,13 @@
           'vm-v2-snapshot-tab',
           key === 'snapshots' && section.dataset.vmV2Card === 'snapshots',
         );
+        if (section.dataset.vmV2Card === 'snapshots') {
+          const collapsed = key === 'overview' && !!collapsedCards.get(`${vm.name}:snapshots`);
+          section.querySelector('.pf-v6-c-card__body').hidden = collapsed;
+          section
+            .querySelector('.vm-v2-card__toggle')
+            .setAttribute('aria-expanded', String(!collapsed));
+        }
       });
       renderSnapshotRows(vm);
     };
