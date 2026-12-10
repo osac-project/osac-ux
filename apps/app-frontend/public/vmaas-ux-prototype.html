@@ -8497,7 +8497,7 @@
     </div>
   </div>
 
-  <script src="vmaas-overview-v2.js?v=13"></script>
+  <script src="vmaas-overview-v2.js?v=14"></script>
   <script>
     /** Saved Unattend.xml secrets available for Select secret (OSAC-5009). */
     const SYSPREP_SECRETS = [
@@ -12940,6 +12940,10 @@
         item.disabled = true;
         item.desc = 'A selected VM has a power operation pending or in progress';
       });
+      if (selected.some(vm => window.vmSnapshotManagementBusyReason?.(vm.name))) items.forEach(item => {
+        item.disabled = true;
+        item.desc = 'A selected VM has a snapshot operation in progress';
+      });
       list.innerHTML = items.map(it => `
         <li class="pf-v6-c-menu__list-item${it.disabled ? ' pf-m-disabled' : ''}" role="none">
           <button class="pf-v6-c-menu__item" type="button" role="menuitem" data-action="${it.action}" ${it.disabled ? 'disabled' : ''}>
@@ -12980,7 +12984,8 @@
       });
 
       // Delete — blocked while any selected virtual machine is running
-      const deleteBlocked = !selected.length || someRunning || selected.some(isPowerOperationBusy);
+      const snapshotBlocked = selected.some(vm => window.vmSnapshotManagementBusyReason?.(vm.name));
+      const deleteBlocked = !selected.length || someRunning || selected.some(isPowerOperationBusy) || snapshotBlocked;
       let deleteDesc = '';
       if (someRunning) {
         deleteDesc = single
@@ -12988,6 +12993,7 @@
           : 'Some virtual machines are running';
       }
       if (selected.some(isPowerOperationBusy)) deleteDesc = 'A selected VM has a power operation pending or in progress';
+      if (snapshotBlocked) deleteDesc = 'A selected VM has a snapshot operation in progress';
       setActionItemState('vm-action-delete-item', 'vm-action-delete-btn', 'vm-action-delete-desc', {
         disabled: deleteBlocked,
         description: deleteDesc,

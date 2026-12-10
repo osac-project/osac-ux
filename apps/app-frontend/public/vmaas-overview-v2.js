@@ -253,7 +253,7 @@
         supported: !excluded,
         reason:
           disk.snapshotUnsupportedReason ||
-          'The storage class for this disk does not support snapshots.',
+          'Snapshots aren’t supported by this disk’s storage tier.',
         size: typeof disk.size === 'number' ? `${disk.size} ${disk.unit || 'GiB'}` : '',
       };
     });
