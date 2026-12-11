@@ -251,9 +251,7 @@
       return {
         label,
         supported: !excluded,
-        reason:
-          disk.snapshotUnsupportedReason ||
-          'Its storage tier doesn’t support snapshots.',
+        reason: disk.snapshotUnsupportedReason || 'Its storage tier doesn’t support snapshots.',
         size: typeof disk.size === 'number' ? `${disk.size} ${disk.unit || 'GiB'}` : '',
       };
     });
