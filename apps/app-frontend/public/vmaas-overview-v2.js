@@ -66,7 +66,7 @@
     vm.guestAgentConnected === false || snapshotScenario() === 'no-agent';
   const snapshotRunningNotice = (vm) =>
     vm.status === 'running'
-      ? `<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM</h3>${snapshotGuestAgentMissing(vm) ? '<div class="pf-v6-c-alert__description">The guest agent is unavailable. This snapshot will be crash-consistent: disk writes inside the VM won’t be paused.</div>' : ''}</div>`
+      ? `<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Taking a snapshot of a running VM.</h3>${snapshotGuestAgentMissing(vm) ? '<div class="pf-v6-c-alert__description">The guest agent is unavailable, so recent changes that haven’t been saved to disk might not be included in this snapshot.</div>' : ''}</div>`
       : '';
   const snapshotAllowed = (vm) =>
     snapshotCanManage(vm) &&
@@ -253,7 +253,7 @@
         supported: !excluded,
         reason:
           disk.snapshotUnsupportedReason ||
-          'Snapshots aren’t supported by this disk’s storage tier.',
+          'Its storage tier doesn’t support snapshots.',
         size: typeof disk.size === 'number' ? `${disk.size} ${disk.unit || 'GiB'}` : '',
       };
     });
@@ -300,7 +300,6 @@
       'Restore snapshot',
       `<div class="vm-v2-form"><p>Restore <strong>${escape(vm.name)}</strong> from <strong>${escape(snapshot.name)}</strong>?</p><p>Changes made after this snapshot will be lost. To keep the VM’s current state, take another snapshot before restoring.</p><p id="snapshot-restore-error" class="vm-v2-error" role="alert" hidden></p></div>`,
       trigger,
-      vm.name,
     );
     document.getElementById('snapshot-modal-footer').append(
       button(
@@ -550,7 +549,7 @@
     if (snapshotBusyReason(vm)) {
       operation.insertAdjacentHTML(
         'beforeend',
-        `<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">${vm._snapshotRestorePending ? 'Restoring VM from snapshot' : 'Creating snapshot'}</h3><div class="pf-v6-c-alert__description">${escape(vm._snapshotRestorePending || vm._snapshotCreatePending)}. VM management actions are unavailable until this operation finishes.</div></div>`,
+        `<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">${vm._snapshotRestorePending ? 'Restoring VM from snapshot' : 'Creating snapshot'}</h3><div class="pf-v6-c-alert__description">${vm._snapshotRestorePending ? 'You can edit the VM again when restoration is complete.' : 'You can edit the VM again when the snapshot is complete.'}</div></div>`,
       );
     }
     const section = card(vm, 'snapshots', 'Snapshots', [operation, toolbar, table], actions);
@@ -939,7 +938,7 @@
       proposedName = `${baseName}-${suffix}`;
     showDialog(
       'Take snapshot',
-      `<div class="vm-v2-form">${snapshotRunningNotice(vm)}<div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-name">Name <span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></label><span class="pf-v6-c-form-control"><input id="snapshot-name" required aria-describedby="snapshot-name-error" value="${escape(proposedName)}" /></span><div class="vm-v2-error" id="snapshot-name-error" aria-live="polite"></div></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-description">Description</label><span class="pf-v6-c-form-control"><textarea id="snapshot-description" rows="3"></textarea></span></div>${included.length ? `<div class="pf-v6-c-expandable-section vm-v2-snapshot-disks"><button type="button" class="pf-v6-c-button pf-m-plain vm-v2-disks-toggle" id="snapshot-disks-toggle" aria-expanded="false" aria-controls="snapshot-included-disks">${icon('caret')}<span>Disks included in this snapshot (${included.length})</span></button><ul class="vm-v2-disk-list" id="snapshot-included-disks" hidden>${included.map((disk) => `<li>${escape(disk.label)}${disk.size ? ` — ${escape(disk.size)}` : ''}</li>`).join('')}</ul></div>` : '<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Configuration-only snapshot</h3><div class="pf-v6-c-alert__description">Only the VM configuration will be saved. No disks will be included.</div></div>'}${excluded.length && included.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Some disks won’t be included</h3><div class="pf-v6-c-alert__description"><ul class="pf-v6-c-list">${excluded.map((disk) => `<li><strong>${escape(disk.label)}</strong> — ${escape(disk.reason)}</li>`).join('')}</ul></div></div>` : ''}</div>`,
+      `<div class="vm-v2-form">${snapshotRunningNotice(vm)}<div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-name">Name <span class="pf-v6-c-form__label-required" aria-hidden="true">*</span></label><span class="pf-v6-c-form-control"><input id="snapshot-name" required aria-describedby="snapshot-name-error" value="${escape(proposedName)}" /></span><div class="vm-v2-error" id="snapshot-name-error" aria-live="polite"></div></div><div class="pf-v6-c-form__group"><label class="pf-v6-c-form__label" for="snapshot-description">Description</label><span class="pf-v6-c-form-control"><textarea id="snapshot-description" rows="3"></textarea></span></div>${included.length ? `<div class="pf-v6-c-expandable-section vm-v2-snapshot-disks"><button type="button" class="pf-v6-c-button pf-m-plain vm-v2-disks-toggle" id="snapshot-disks-toggle" aria-expanded="false" aria-controls="snapshot-included-disks">${icon('caret')}<span>Disks included in this snapshot (${included.length})</span></button><ul class="vm-v2-disk-list" id="snapshot-included-disks" hidden>${included.map((disk) => `<li>${escape(disk.label)}${disk.size ? ` — ${escape(disk.size)}` : ''}</li>`).join('')}</ul></div>` : '<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Configuration-only snapshot</h3><div class="pf-v6-c-alert__description">Only the VM configuration will be saved. No disks will be included.</div></div>'}${excluded.length && included.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">Some disks won’t be included</h3><div class="pf-v6-c-alert__description"><ul class="pf-v6-c-list">${excluded.map((disk) => `<li><strong>${escape(disk.label)}</strong> won’t be included in this snapshot. ${escape(disk.reason)}</li>`).join('')}</ul></div></div>` : ''}</div>`,
       trigger,
       vm.name,
     );
