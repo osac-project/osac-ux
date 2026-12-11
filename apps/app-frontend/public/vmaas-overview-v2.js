@@ -7,6 +7,7 @@
   const collapsedCards = new Map();
   const selectedTabs = new Map();
   const snapshotFilters = new Map();
+  const snapshotListStates = new Map();
   let snapshotPopoverTrigger = null;
   let snapshotVmName = null;
   let snapshotTrigger = null;
@@ -24,6 +25,9 @@
     'partial-disks': 'Unsupported user disk',
     'no-agent': 'Guest agent unavailable',
     'restore-failed': 'Restore fails',
+    'list-loading': 'Loading snapshots',
+    'list-failed': 'Couldn’t load snapshots',
+    'delete-failed': 'Couldn’t delete once',
   };
   const snapshotScenario = () => {
     const value = new URLSearchParams(location.search).get('snapshotDemo');
@@ -62,6 +66,20 @@
     const vm = VMS.find((item) => item.name === name);
     return vm ? snapshotBusyReason(vm) : '';
   };
+  const snapshotListState = (vm) => {
+    const scenario = snapshotScenario();
+    if (!['list-loading', 'list-failed'].includes(scenario)) return 'ready';
+    const key = `${vm.name}:${scenario}`;
+    if (!snapshotListStates.has(key)) {
+      snapshotListStates.set(key, scenario === 'list-failed' ? 'failed' : 'loading');
+      if (scenario === 'list-loading')
+        setTimeout(() => {
+          snapshotListStates.set(key, 'ready');
+          if (state.selectedVmName === vm.name) renderVmDetail();
+        }, 4000);
+    }
+    return snapshotListStates.get(key);
+  };
   const snapshotGuestAgentMissing = (vm) =>
     vm.guestAgentConnected === false || snapshotScenario() === 'no-agent';
   const snapshotRunningNotice = (vm) =>
@@ -70,6 +88,7 @@
       : '';
   const snapshotAllowed = (vm) =>
     snapshotCanManage(vm) &&
+    snapshotListState(vm) === 'ready' &&
     !snapshotBusyReason(vm) &&
     vm.status !== 'deleting' &&
     !['starting', 'stopping', 'restarting'].includes(vm.status) &&
@@ -77,11 +96,13 @@
   const snapshotDisabledReason = (vm) =>
     !snapshotCanManage(vm)
       ? 'You do not have permission to take snapshots'
-      : snapshotBusyReason(vm)
-        ? snapshotBusyReason(vm)
-        : vm.status === 'deleting'
-          ? 'Snapshots are unavailable while the VM is being deleted'
-          : 'Wait for the current power operation to finish';
+      : snapshotListState(vm) !== 'ready'
+        ? 'Load snapshots before creating another snapshot'
+        : snapshotBusyReason(vm)
+          ? snapshotBusyReason(vm)
+          : vm.status === 'deleting'
+            ? 'Snapshots are unavailable while the VM is being deleted'
+            : 'Wait for the current power operation to finish';
   const dateLabel = (timestamp) =>
     new Date(timestamp).toLocaleString('en-GB', {
       dateStyle: 'medium',
@@ -268,6 +289,7 @@
           ready: true,
           description: 'Before configuration changes',
           disks: snapshotDisks(vm).filter((disk) => disk.supported),
+          excludedDisks: snapshotDisks(vm).filter((disk) => !disk.supported),
         },
         {
           name: `${vm.name}-snapshot-20261203-121155`,
@@ -276,6 +298,7 @@
           ready: true,
           description: 'Before an application update',
           disks: snapshotDisks(vm).filter((disk) => disk.supported),
+          excludedDisks: snapshotDisks(vm).filter((disk) => !disk.supported),
         },
       ];
     return canonical.snapshots;
@@ -292,11 +315,17 @@
     if (!snapshotsFor(current).includes(snapshot)) return 'This snapshot is no longer available';
     return '';
   };
+  const snapshotRestoreScope = (snapshot) => {
+    if (!snapshot.disks?.length)
+      return '<p>This snapshot contains only VM configuration. It has no disk data to restore.</p>';
+    const excluded = snapshot.excludedDisks || [];
+    return `<p>This snapshot contains the VM configuration and ${snapshot.disks.length} ${snapshot.disks.length === 1 ? 'disk' : 'disks'}.</p>${excluded.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status">${snapshotAlertHtml('Some disk data is not included', `Disk data for ${excluded.map((disk) => disk.label).join(', ')} cannot be recovered from this snapshot.`)}</div>` : ''}`;
+  };
   const openRestoreSnapshot = (vm, snapshot, trigger) => {
     if (restoreUnavailableReason(vm, snapshot)) return;
     showDialog(
       'Restore snapshot',
-      `<div class="vm-v2-form"><p>Restore <strong>${escape(vm.name)}</strong> from <strong>${escape(snapshot.name)}</strong>?</p><p>Changes made after this snapshot will be lost. To keep the VM’s current state, take another snapshot before restoring.</p><p id="snapshot-restore-error" class="vm-v2-error" role="alert" hidden></p></div>`,
+      `<div class="vm-v2-form"><p>Restore <strong>${escape(vm.name)}</strong> from <strong>${escape(snapshot.name)}</strong>?</p>${snapshotRestoreScope(snapshot)}<p>${snapshot.disks?.length ? 'Changes to the VM configuration and included disks made after this snapshot will be lost.' : 'Changes to the VM configuration made after this snapshot will be lost.'} To keep the VM’s current state, take another snapshot before restoring.</p><p id="snapshot-restore-error" class="vm-v2-error" role="alert" hidden></p></div>`,
       trigger,
     );
     document.getElementById('snapshot-modal-footer').append(
@@ -372,6 +401,20 @@
     const body = document.getElementById('vm-v2-snapshot-rows');
     if (!body || body.dataset.vm !== vm.name) return;
     const overview = (selectedTabs.get(vm.name) || 'overview') === 'overview';
+    const listState = snapshotListState(vm);
+    if (listState !== 'ready') {
+      body.innerHTML = `<tr><td colspan="6" class="vm-v2-snapshot-empty" role="${listState === 'failed' ? 'alert' : 'status'}">${listState === 'loading' ? '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> Loading snapshots…' : 'Couldn’t load snapshots. <button type="button" class="pf-v6-c-button pf-m-link" data-retry-snapshots>Try again</button>'}</td></tr>`;
+      body.querySelector('[data-retry-snapshots]')?.addEventListener('click', () => {
+        const key = `${vm.name}:${snapshotScenario()}`;
+        snapshotListStates.set(key, 'loading');
+        renderVmDetail();
+        setTimeout(() => {
+          snapshotListStates.set(key, 'ready');
+          if (state.selectedVmName === vm.name) renderVmDetail();
+        }, 4000);
+      });
+      return;
+    }
     const snapshots = snapshotsFor(vm);
     body
       .closest('[data-vm-v2-card]')
@@ -397,7 +440,7 @@
       ? visible
           .map(
             ({ snapshot, index }) =>
-              `<tr><td><span class="vm-v2-snapshot-overview-icon" aria-label="${escape(snapshot.status)}">${snapshot.status === 'Succeeded' ? icon('check') : `<i class="fa-solid fa-${snapshot.status === 'Failed' ? 'circle-exclamation' : 'hourglass-half'}" aria-hidden="true"></i>`}</span><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" aria-haspopup="dialog" aria-expanded="false" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${vm._snapshotRestorePending === snapshot.name ? 'Restoring VM…' : snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td><td data-snapshot-actions="${index}"></td></tr>`,
+              `<tr><td><span class="vm-v2-snapshot-overview-icon" aria-label="${escape(snapshot.status)}">${snapshot.status === 'Succeeded' ? icon('check') : `<i class="fa-solid fa-${snapshot.status === 'Failed' ? 'circle-exclamation' : 'hourglass-half'}" aria-hidden="true"></i>`}</span><button type="button" class="name-link name-link--dotted vm-v2-snapshot-name" aria-haspopup="dialog" aria-expanded="false" data-snapshot-details="${index}">${escape(snapshot.name)}</button></td><td>${escape(dateLabel(snapshot.created))}</td><td>${snapshot.status === 'Failed' ? `<button type="button" class="vm-v2-snapshot-failure" data-snapshot-details="${index}" aria-label="Failed. Show details for snapshot ${escape(snapshot.name)}"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Failed</span></button>` : `${snapshot.status === 'Succeeded' ? icon('check') : '<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>'} ${escape(snapshot.status)}`}</td><td>${snapshot.lastRestored ? escape(dateLabel(snapshot.lastRestored)) : '—'}</td><td>${snapshot.indications?.map((value) => `<span class="pf-v6-c-label pf-m-compact">${escape(value)}</span>`).join(' ') || '—'}</td><td data-snapshot-actions="${index}"></td></tr>`,
           )
           .join('')
       : `<tr><td colspan="6" class="vm-v2-snapshot-empty">${snapshots.length ? 'No snapshots match your filters' : 'No snapshots yet'}</td></tr>`;
@@ -445,7 +488,7 @@
   const openDeleteSnapshot = (vm, snapshot, trigger) => {
     showDialog(
       'Delete snapshot?',
-      `<p>Delete <strong>${escape(snapshot.name)}</strong>? This action cannot be undone. The VM will not be deleted.</p>`,
+      `<p>Delete <strong>${escape(snapshot.name)}</strong>? This action cannot be undone. The VM will not be deleted.</p><p id="snapshot-delete-error" class="vm-v2-error" role="alert" hidden></p>`,
       trigger,
       vm.name,
     );
@@ -463,6 +506,15 @@
           const snapshots = snapshotsFor(vm);
           const index = snapshots.indexOf(snapshot);
           if (index < 0) return;
+          if (snapshotScenario() === 'delete-failed' && !snapshot._deleteDemoFailedOnce) {
+            snapshot._deleteDemoFailedOnce = true;
+            const error = document.getElementById('snapshot-delete-error');
+            error.hidden = false;
+            error.textContent = 'Couldn’t delete this snapshot. It is still available. Try again.';
+            document.querySelector('#snapshot-modal-footer .pf-m-danger').textContent =
+              'Retry delete';
+            return;
+          }
           snapshots.splice(index, 1);
           closeSnapshotModal();
           renderSnapshotRows(vm);
@@ -474,6 +526,26 @@
       button('Cancel', closeSnapshotModal, 'pf-v6-c-button pf-m-link'),
     );
     startDialogFocus('#snapshot-modal-footer .pf-m-link');
+  };
+  const snapshotRestoreFailure = (vm) => {
+    if (!vm._snapshotRestoreError) return null;
+    const operation = document.createElement('div');
+    operation.className = 'vm-v2-snapshot-operation';
+    if (vm._snapshotRestoreError) {
+      const failed = snapshotsFor(vm).find(
+        (item) => item.name === vm._snapshotRestoreError.snapshotName,
+      );
+      operation.innerHTML = `<div class="pf-v6-c-alert pf-m-danger pf-m-inline" role="alert">${snapshotAlertHtml('VM restoration failed', `${vm._snapshotRestoreError.message} Snapshot: ${vm._snapshotRestoreError.snapshotName}`)}<div class="pf-v6-c-alert__action-group"></div></div>`;
+      if (failed) {
+        const retry = button('Retry restore', (event) =>
+          openRestoreSnapshot(vm, failed, event.currentTarget),
+        );
+        retry.disabled = !!restoreUnavailableReason(vm, failed);
+        retry.title = restoreUnavailableReason(vm, failed);
+        operation.querySelector('.pf-v6-c-alert__action-group').append(retry);
+      }
+    }
+    return operation;
   };
   const snapshotSection = (vm) => {
     const take = button('Take snapshot', (event) =>
@@ -502,6 +574,7 @@
       const url = new URL(location.href);
       url.searchParams.set('snapshotDemo', event.target.value);
       history.replaceState(null, '', url);
+      renderVmDetail();
     });
     actions.append(demo, take);
     const toolbar = document.createElement('div');
@@ -530,24 +603,10 @@
     });
     const operation = document.createElement('div');
     operation.className = 'vm-v2-snapshot-operation';
-    if (vm._snapshotRestoreError) {
-      const failed = snapshotsFor(vm).find(
-        (item) => item.name === vm._snapshotRestoreError.snapshotName,
-      );
-      operation.innerHTML = `<div class="pf-v6-c-alert pf-m-danger pf-m-inline" role="alert">${snapshotAlertHtml('VM restoration failed', `${vm._snapshotRestoreError.message} Snapshot: ${vm._snapshotRestoreError.snapshotName}`)}<div class="pf-v6-c-alert__action-group"></div></div>`;
-      if (failed) {
-        const retry = button('Retry restore', (event) =>
-          openRestoreSnapshot(vm, failed, event.currentTarget),
-        );
-        retry.disabled = !!restoreUnavailableReason(vm, failed);
-        retry.title = restoreUnavailableReason(vm, failed);
-        operation.querySelector('.pf-v6-c-alert__action-group').append(retry);
-      }
-    }
     if (snapshotBusyReason(vm)) {
       operation.insertAdjacentHTML(
         'beforeend',
-        `<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">${vm._snapshotRestorePending ? 'Restoring VM from snapshot' : 'Creating snapshot'}</h3><div class="pf-v6-c-alert__description">${vm._snapshotRestorePending ? 'You can edit the VM again when restoration is complete.' : 'You can edit the VM again when the snapshot is complete.'}</div></div>`,
+        `<div class="pf-v6-c-alert pf-m-info pf-m-inline" role="status"><div class="pf-v6-c-alert__icon"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i></div><h3 class="pf-v6-c-alert__title">${vm._snapshotRestorePending ? 'Restoring VM from snapshot' : 'Creating snapshot'}</h3><div class="pf-v6-c-alert__description">${vm._snapshotRestorePending ? `Restoring <strong>${escape(vm._snapshotRestorePending)}</strong>. You can edit the VM again when restoration is complete.` : 'You can edit the VM again when the snapshot is complete.'}</div></div>`,
       );
     }
     const section = card(vm, 'snapshots', 'Snapshots', [operation, toolbar, table], actions);
@@ -894,6 +953,7 @@
             : ['Online']
           : [],
       disks: snapshotDisks(vm).filter((disk) => disk.supported),
+      excludedDisks: snapshotDisks(vm).filter((disk) => !disk.supported),
     };
     snapshotsFor(vm).unshift(snapshot);
     vm._snapshotCreatePending = snapshot.name;
@@ -1224,7 +1284,8 @@
       snapshotSection(vm),
     );
     const notices = [...main.children].filter((node) => node.classList.contains('pf-v6-c-alert'));
-    main.replaceChildren(...notices, cards);
+    const restoreFailure = snapshotRestoreFailure(vm);
+    main.replaceChildren(...notices, ...(restoreFailure ? [restoreFailure] : []), cards);
     const tabs = document.createElement('div');
     tabs.className = 'pf-v6-c-tabs vm-v2-tabs';
     tabs.innerHTML =
