@@ -28,6 +28,8 @@
     'list-loading': 'Loading snapshots',
     'list-failed': 'Couldn’t load snapshots',
     'delete-failed': 'Couldn’t delete once',
+    'delete-unavailable': 'Deletion no longer allowed',
+    'unknown-coverage': 'Disk information unavailable',
   };
   const snapshotScenario = () => {
     const value = new URLSearchParams(location.search).get('snapshotDemo');
@@ -288,7 +290,11 @@
           status: 'Succeeded',
           ready: true,
           description: 'Before configuration changes',
-          disks: snapshotDisks(vm).filter((disk) => disk.supported),
+          disks:
+            snapshotScenario() === 'unknown-coverage'
+              ? undefined
+              : snapshotDisks(vm).filter((disk) => disk.supported),
+          _demoDiskCoverage: snapshotDisks(vm).filter((disk) => disk.supported),
           excludedDisks: snapshotDisks(vm).filter((disk) => !disk.supported),
         },
         {
@@ -297,12 +303,18 @@
           status: 'Succeeded',
           ready: true,
           description: 'Before an application update',
-          disks: snapshotDisks(vm).filter((disk) => disk.supported),
+          disks:
+            snapshotScenario() === 'unknown-coverage'
+              ? undefined
+              : snapshotDisks(vm).filter((disk) => disk.supported),
+          _demoDiskCoverage: snapshotDisks(vm).filter((disk) => disk.supported),
           excludedDisks: snapshotDisks(vm).filter((disk) => !disk.supported),
         },
       ];
     return canonical.snapshots;
   };
+  const snapshotCoverageKnown = (snapshot) =>
+    Array.isArray(snapshot.disks) && Array.isArray(snapshot.excludedDisks);
   const restoreUnavailableReason = (vm, snapshot) => {
     const current = VMS.find((item) => item.name === vm.name);
     if (!snapshotCanManage(vm)) return 'You do not have permission to restore snapshots';
@@ -313,10 +325,14 @@
     if (snapshot.status !== 'Succeeded' || snapshot.ready !== true)
       return 'Only Ready snapshots can be restored';
     if (!snapshotsFor(current).includes(snapshot)) return 'This snapshot is no longer available';
+    if (!snapshotCoverageKnown(snapshot))
+      return 'Refresh snapshot details to load disk information before restoring';
     return '';
   };
   const snapshotRestoreScope = (snapshot) => {
-    if (!snapshot.disks?.length)
+    if (!snapshotCoverageKnown(snapshot))
+      return '<p>Disk information is unavailable. Refresh snapshot details before restoring.</p>';
+    if (!snapshot.disks.length)
       return '<p>This snapshot contains only VM configuration. It has no disk data to restore.</p>';
     const excluded = snapshot.excludedDisks || [];
     return `<p>This snapshot contains the VM configuration and ${snapshot.disks.length} ${snapshot.disks.length === 1 ? 'disk' : 'disks'}.</p>${excluded.length ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status">${snapshotAlertHtml('Some disk data is not included', `Disk data for ${excluded.map((disk) => disk.label).join(', ')} cannot be recovered from this snapshot.`)}</div>` : ''}`;
@@ -485,10 +501,25 @@
         ),
       );
   };
+  const snapshotDeleteUnavailableReason = (vm, snapshot) => {
+    const current = VMS.find((item) => item.name === vm.name);
+    if (!current)
+      return 'This VM is no longer available. Close this dialog and return to the VM list.';
+    if (!snapshotCanManage(current))
+      return 'You no longer have permission to delete this snapshot.';
+    if (snapshotBusyReason(current)) return `${snapshotBusyReason(current)}.`;
+    if (current.status === 'deleting')
+      return 'This VM is being deleted. Snapshot changes are unavailable.';
+    if (snapshot.status === 'In progress')
+      return 'Wait for snapshot creation to finish before deleting it.';
+    if (!snapshotsFor(current).includes(snapshot))
+      return 'This snapshot is no longer available. Close this dialog to refresh the list.';
+    return '';
+  };
   const openDeleteSnapshot = (vm, snapshot, trigger) => {
     showDialog(
       'Delete snapshot?',
-      `<p>Delete <strong>${escape(snapshot.name)}</strong>? This action cannot be undone. The VM will not be deleted.</p><p id="snapshot-delete-error" class="vm-v2-error" role="alert" hidden></p>`,
+      `<p>Delete <strong>${escape(snapshot.name)}</strong>? This action cannot be undone. The VM will not be deleted.</p>${vm._snapshotRestoreError?.snapshotName === snapshot.name ? `<div class="pf-v6-c-alert pf-m-warning pf-m-inline" role="status">${snapshotAlertHtml('Snapshot needed for recovery', 'This snapshot is needed to retry the failed restore. Deleting it removes that recovery option.')}</div>` : ''}<p id="snapshot-delete-error" class="vm-v2-error" role="alert" hidden></p>`,
       trigger,
       vm.name,
     );
@@ -496,16 +527,18 @@
       button(
         'Delete',
         () => {
-          if (
-            !snapshotCanManage(vm) ||
-            snapshotBusyReason(vm) ||
-            vm.status === 'deleting' ||
-            snapshot.status === 'In progress'
-          )
+          const reason =
+            snapshotScenario() === 'delete-unavailable'
+              ? 'You no longer have permission to delete this snapshot. Close this dialog to continue.'
+              : snapshotDeleteUnavailableReason(vm, snapshot);
+          if (reason) {
+            const error = document.getElementById('snapshot-delete-error');
+            error.hidden = false;
+            error.textContent = reason;
             return;
+          }
           const snapshots = snapshotsFor(vm);
           const index = snapshots.indexOf(snapshot);
-          if (index < 0) return;
           if (snapshotScenario() === 'delete-failed' && !snapshot._deleteDemoFailedOnce) {
             snapshot._deleteDemoFailedOnce = true;
             const error = document.getElementById('snapshot-delete-error');
@@ -517,7 +550,7 @@
           }
           snapshots.splice(index, 1);
           closeSnapshotModal();
-          renderSnapshotRows(vm);
+          renderVmDetail();
           document.querySelector('[data-take-snapshot]')?.focus();
           toast('Snapshot deleted.', 'success');
         },
@@ -535,7 +568,7 @@
       const failed = snapshotsFor(vm).find(
         (item) => item.name === vm._snapshotRestoreError.snapshotName,
       );
-      operation.innerHTML = `<div class="pf-v6-c-alert pf-m-danger pf-m-inline" role="alert">${snapshotAlertHtml('VM restoration failed', `${vm._snapshotRestoreError.message} Snapshot: ${vm._snapshotRestoreError.snapshotName}`)}<div class="pf-v6-c-alert__action-group"></div></div>`;
+      operation.innerHTML = `<div class="pf-v6-c-alert pf-m-danger pf-m-inline" role="alert">${snapshotAlertHtml('VM restoration failed', `${failed ? vm._snapshotRestoreError.message : 'The VM wasn’t fully restored. The snapshot used for this restore is no longer available. View snapshots for other recovery options.'} Snapshot: ${vm._snapshotRestoreError.snapshotName}`)}<div class="pf-v6-c-alert__action-group"></div></div>`;
       if (failed) {
         const retry = button('Retry restore', (event) =>
           openRestoreSnapshot(vm, failed, event.currentTarget),
@@ -543,6 +576,12 @@
         retry.disabled = !!restoreUnavailableReason(vm, failed);
         retry.title = restoreUnavailableReason(vm, failed);
         operation.querySelector('.pf-v6-c-alert__action-group').append(retry);
+      } else {
+        operation
+          .querySelector('.pf-v6-c-alert__action-group')
+          .append(
+            button('View snapshots', () => document.getElementById('vm-v2-tab-snapshots')?.click()),
+          );
       }
     }
     return operation;
@@ -877,10 +916,29 @@
   const openSnapshotDetails = (vm, snapshot, trigger) => {
     showDialog(
       'Snapshot details',
-      `${snapshot.status === 'Failed' ? `<div class="pf-v6-c-alert pf-m-danger pf-m-inline vm-v2-snapshot-result" role="alert">${snapshotAlertHtml('Snapshot failed', snapshot.failureReason || 'We couldn’t create this snapshot. Try taking another snapshot.')}</div>` : ''}<dl class="pf-v6-c-description-list"><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Name</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.name)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Status</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.status)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Description</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.description || 'Not provided')}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Included disks</dt><dd class="pf-v6-c-description-list__description">${(snapshot.disks || []).map((disk) => escape(disk.label)).join(', ') || 'None'}</dd></div></dl>`,
+      `${snapshot.status === 'Failed' ? `<div class="pf-v6-c-alert pf-m-danger pf-m-inline vm-v2-snapshot-result" role="alert">${snapshotAlertHtml('Snapshot failed', snapshot.failureReason || 'We couldn’t create this snapshot. Try taking another snapshot.')}</div>` : ''}<dl class="pf-v6-c-description-list"><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Name</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.name)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Status</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.status)}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Description</dt><dd class="pf-v6-c-description-list__description">${escape(snapshot.description || 'Not provided')}</dd></div><div class="pf-v6-c-description-list__group"><dt class="pf-v6-c-description-list__term">Included disks</dt><dd class="pf-v6-c-description-list__description">${snapshotCoverageKnown(snapshot) ? snapshot.disks.map((disk) => escape(disk.label)).join(', ') || 'None — configuration only' : 'Disk information unavailable. Refresh details before restoring.'}</dd></div></dl>`,
       trigger,
       vm.name,
     );
+    if (!snapshotCoverageKnown(snapshot)) {
+      const refresh = button('Refresh details', () => {
+        if (snapshot._demoDiskCoverage) {
+          snapshot.disks = snapshot._demoDiskCoverage;
+          delete snapshot._demoDiskCoverage;
+          const source = snapshotTrigger;
+          closeSnapshotModal();
+          openSnapshotDetails(vm, snapshot, source);
+        } else {
+          const description = document.querySelector(
+            '#snapshot-modal-body .pf-v6-c-description-list__group:last-child dd',
+          );
+          description.setAttribute('role', 'alert');
+          description.textContent =
+            'Couldn’t load disk information. Close this dialog and try again.';
+        }
+      });
+      document.getElementById('snapshot-modal-footer').append(refresh);
+    }
     if (snapshot.status === 'Failed') {
       const take = button(
         'Take snapshot',
