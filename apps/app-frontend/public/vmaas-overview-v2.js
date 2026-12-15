@@ -5,6 +5,9 @@
   document.body.dataset.vmOverviewV2 = '';
 
   const collapsedCards = new Map();
+  // Keep the overview focused on the two most useful summaries on first load.
+  // Other cards remain available, but do not force a long page on users.
+  const defaultExpandedCards = new Set(['details', 'access']);
   const selectedTabs = new Map();
   const snapshotFilters = new Map();
   const snapshotListStates = new Map();
@@ -118,7 +121,9 @@
     section.dataset.vmV2Card = key;
     section.setAttribute('aria-labelledby', `vm-v2-${key}-title`);
     const collapsedKey = `${vm.name}:${key}`;
-    const expanded = !collapsedCards.get(collapsedKey);
+    const expanded = collapsedCards.has(collapsedKey)
+      ? !collapsedCards.get(collapsedKey)
+      : defaultExpandedCards.has(key);
     section.innerHTML = `<div class="pf-v6-c-card__header"><h3 class="vm-v2-card__title" id="vm-v2-${key}-title"><button type="button" class="pf-v6-c-button pf-m-plain vm-v2-card__toggle" aria-expanded="${expanded}" aria-controls="vm-v2-${key}-body">${icon('caret', 'vm-v2-caret')}<span>${title}</span></button></h3><div class="vm-v2-card__actions"></div></div><div class="pf-v6-c-card__body" id="vm-v2-${key}-body" ${expanded ? '' : 'hidden'}></div>`;
     const content = section.querySelector('.pf-v6-c-card__body');
     nodes.forEach((node) => {
@@ -183,6 +188,7 @@
             if (submenu.getBoundingClientRect().right > innerWidth - 8)
               submenu.classList.add('pf-m-left');
             item.setAttribute('aria-expanded', 'true');
+            submenu.hidden = false;
             submenu.querySelector('button:not(:disabled)')?.focus();
             return;
           }
@@ -1353,7 +1359,7 @@
       const item = document.createElement('li');
       item.className = 'pf-v6-c-tabs__item';
       item.setAttribute('role', 'presentation');
-      item.innerHTML = `<button type="button" class="pf-v6-c-tabs__link" role="tab" ${label === 'Diagnostics' ? 'data-vm-v2-tab="diagnostics" aria-selected="false"' : 'disabled title="Not available yet"'}><span class="pf-v6-c-tabs__item-text">${label}</span></button>`;
+      item.innerHTML = `<button type="button" class="pf-v6-c-tabs__link" role="tab" disabled title="${label} are not available yet"><span class="pf-v6-c-tabs__item-text">${label}</span></button>`;
       tablist.append(item);
     });
     const diagnostics = document.createElement('section');
@@ -1389,7 +1395,9 @@
           key === 'snapshots' && section.dataset.vmV2Card === 'snapshots',
         );
         if (section.dataset.vmV2Card === 'snapshots') {
-          const collapsed = key === 'overview' && !!collapsedCards.get(`${vm.name}:snapshots`);
+          const collapsed = key === 'overview' && (collapsedCards.has(`${vm.name}:snapshots`)
+            ? !!collapsedCards.get(`${vm.name}:snapshots`)
+            : !defaultExpandedCards.has('snapshots'));
           section.querySelector('.pf-v6-c-card__body').hidden = collapsed;
           section
             .querySelector('.vm-v2-card__toggle')

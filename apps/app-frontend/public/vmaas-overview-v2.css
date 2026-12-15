@@ -62,6 +62,10 @@ body[data-vm-overview-v2] #vm-detail-root .ethan-detail-header__actions {
   font-size: var(--pf-t--global--font--size--body--default);
   font-weight: var(--pf-t--global--font--weight--body--bold);
 }
+.vm-v2-card[data-vm-v2-card='details']:has(.vm-v2-card__toggle[aria-expanded='false'])
+  .vm-v2-card__config-title {
+  display: none;
+}
 .vm-v2-card > .pf-v6-c-card__header {
   display: flex;
   align-items: center;
@@ -211,6 +215,23 @@ body[data-vm-overview-v2] .vm-v2-card .ethan-detail-field__label {
 .vm-v2-submenu.pf-m-left {
   left: auto;
   right: 100%;
+}
+.vm-v2-menu .pf-v6-c-menu__list-item {
+  position: relative;
+}
+.vm-v2-menu .vm-v2-submenu {
+  z-index: var(--pf-t--global--z-index--2xl);
+}
+#vm-detail-actions-menu[data-overview-v2-flyout] .pf-v6-c-menu__list-item,
+body[data-vm-overview-v2] #vm-detail-actions-menu [data-flyout] {
+  position: relative;
+}
+body[data-vm-overview-v2] #vm-detail-actions-menu [data-flyout] > .pf-v6-c-menu {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  min-width: 14rem;
+  z-index: var(--pf-t--global--z-index--2xl);
 }
 .vm-v2-menu[hidden] {
   display: none;

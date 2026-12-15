@@ -13069,8 +13069,24 @@
       closeVmKebabMenu();
       if (alreadyOpen) return;
 
+      const controlActions = [...document.querySelectorAll('#vm-detail-root [data-vm-action]')]
+        .sort((a, b) => ['stop', 'restart', 'pause', 'start'].indexOf(a.dataset.vmAction) - ['stop', 'restart', 'pause', 'start'].indexOf(b.dataset.vmAction))
+        .map(control => ({
+          id: control.dataset.vmAction,
+          label: control.getAttribute('aria-label') || control.textContent.trim(),
+          disabled: control.disabled,
+          title: control.title,
+        }));
       const actions = vmDetailSecondaryActions(canDelete, deleteTip);
-      list.innerHTML = actions.map((a, i) => {
+      const controlFlyout = `<li class="pf-v6-c-menu__list-item" role="none" data-flyout="control">
+        <button class="pf-v6-c-menu__item" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false">
+          <span class="pf-v6-c-menu__item-main"><span class="pf-v6-c-menu__item-text">Control</span><span class="pf-v6-c-menu__item-toggle-icon">›</span></span>
+        </button>
+        <div class="pf-v6-c-menu" role="menu" aria-label="Control" hidden><div class="pf-v6-c-menu__content"><ul class="pf-v6-c-menu__list" role="menu">
+          ${controlActions.map(a => `<li class="pf-v6-c-menu__list-item" role="none"><button class="pf-v6-c-menu__item${a.disabled ? ' pf-m-disabled' : ''}" type="button" role="menuitem" data-vm-detail-control-action="${a.id}"${a.disabled ? ' disabled' : ''}${a.title ? ` title="${String(a.title).replace(/"/g, '&quot;')}"` : ''}><span class="pf-v6-c-menu__item-main"><span class="pf-v6-c-menu__item-text">${a.label}</span></span></button></li>`).join('')}
+        </ul></div></div>
+      </li>`;
+      list.innerHTML = controlFlyout + actions.map((a, i) => {
         const sep = a.danger && i > 0 ? '<li class="pf-v6-c-divider" role="separator"></li>' : '';
         const dangerClass = a.danger ? ' pf-m-danger' : '';
         const disabledClass = a.disabled ? ' pf-m-disabled' : '';
@@ -27142,6 +27158,31 @@
       applyDiskImageLifecycleAction(btn.dataset.diAction);
     });
     document.getElementById('vm-detail-actions-menu')?.addEventListener('click', e => {
+      const control = e.target.closest('[data-vm-detail-control-action]');
+      if (control) {
+        if (control.disabled) return;
+        e.preventDefault();
+        const name = state.vmDetailActionsName || state.selectedVmName;
+        closeVmDetailActionsMenu();
+        applyVmPowerAction(control.dataset.vmDetailControlAction === 'reset' ? 'restart' : control.dataset.vmDetailControlAction, name);
+        return;
+      }
+      const flyoutItem = e.target.closest('#vm-detail-actions-menu [data-flyout]');
+      if (flyoutItem) {
+        const trigger = flyoutItem.querySelector(':scope > .pf-v6-c-menu__item');
+        const submenu = flyoutItem.querySelector(':scope > .pf-v6-c-menu');
+        if (trigger && submenu && (e.target === trigger || trigger.contains(e.target))) {
+          const willOpen = submenu.hidden;
+          document.querySelectorAll('#vm-detail-actions-menu [data-flyout]').forEach(item => {
+            item.querySelector(':scope > .pf-v6-c-menu__item')?.setAttribute('aria-expanded', 'false');
+            const child = item.querySelector(':scope > .pf-v6-c-menu');
+            if (child) child.hidden = true;
+          });
+          submenu.hidden = !willOpen;
+          trigger.setAttribute('aria-expanded', String(willOpen));
+        }
+        return;
+      }
       const btn = e.target.closest('[data-vm-detail-action]');
       if (!btn || btn.disabled) return;
       e.preventDefault();
