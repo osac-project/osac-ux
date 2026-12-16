@@ -4,8 +4,8 @@
   <text x="52" y="70" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#151515">Instance type</text>
   <text x="52" y="112" font-family="Arial, sans-serif" font-size="19" fill="#4b4b4b">Retry scheduled</text>
   <text x="52" y="156" font-family="Arial, sans-serif" font-size="18" fill="#4b4b4b">Requested configuration: <tspan font-weight="700">large</tspan></text>
-  <text x="52" y="198" font-family="Arial, sans-serif" font-size="17" fill="#6a6e73">Another resize attempt is scheduled.</text>
-  <text x="52" y="226" font-family="Arial, sans-serif" font-size="17" fill="#6a6e73">Select a new target to replace it.</text>
+  <text x="52" y="198" font-family="Arial, sans-serif" font-size="17" fill="#6a6e73">A retry is scheduled. Select a different instance type</text>
+  <text x="52" y="226" font-family="Arial, sans-serif" font-size="17" fill="#6a6e73">to replace it.</text>
   <rect x="52" y="266" width="300" height="58" rx="6" fill="#fff" stroke="#0066cc" stroke-width="2"/>
   <text x="74" y="302" font-family="Arial, sans-serif" font-size="18" fill="#151515">large</text>
   <text x="320" y="302" font-family="Arial, sans-serif" font-size="20" fill="#0066cc">⌄</text>
