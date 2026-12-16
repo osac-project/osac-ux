@@ -9311,16 +9311,15 @@
       return !!vm?.restartRequired?.changes?.some(c => c.section === 'Configuration' && c.label === 'Instance type');
     }
 
-    /** Enabled when RUNNING, PAUSED, or STOPPED; a pending resize can be revised before restart. */
+    /** Enabled when RUNNING, PAUSED, or STOPPED; a scheduled retry can be replaced before it runs. */
     function canResizeVmInstanceType(vm) {
       const kind = vmPowerKind(vm?.status);
-      return !vm?.resizeProgress && !vmResizeRetryScheduled(vm)
+      return !vm?.resizeProgress
         && (kind === 'running' || kind === 'paused' || kind === 'stopped');
     }
 
     function resizeVmInstanceTypeDisabledReason(vm) {
       if (vm?.resizeProgress) return 'Wait for the current resize to finish before editing the instance type.';
-      if (vmResizeRetryScheduled(vm)) return 'Resize is unavailable while another attempt is scheduled.';
       const kind = vmPowerKind(vm?.status);
       if (kind === 'starting') {
         return 'Resize is unavailable while the virtual machine is starting.';
@@ -9519,13 +9518,14 @@
       if (ipStatus === 'failed' && !vmExternalIpRetryScheduled(vm)) {
         const target = escAttr(vm.externalIpPending || vm.externalIpAttempted || 'the selected address');
         const rawReason = vm.externalIpError || '';
-        const reason = !rawReason || /^We couldn’t attach external IP .* to this VM\.$/.test(rawReason)
-          ? `Couldn’t attach <strong>${target}</strong> to this VM.`
+        const detaching = vm.externalIpOperation === 'detach';
+        const reason = !rawReason
+          ? `${detaching ? 'Couldn’t detach' : 'Couldn’t attach'} <strong>${target}</strong> ${detaching ? 'from' : 'to'} this VM.`
           : escAttr(rawReason);
         const retry = vm.externalIpNextRetryAt
           ? ` Another attempt is scheduled for ${escAttr(vm.externalIpNextRetryAt)}.`
           : (vm.externalIpRetryPlanned === false ? ' No automatic retry is scheduled.' : '');
-        alerts.push({ title: 'External IP attachment failed', description: `${reason}${retry}`, action: '<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-alert-retry-attachment>Retry attachment</button>' });
+        alerts.push({ title: detaching ? 'External IP detachment failed' : 'External IP attachment failed', description: `${reason}${retry}`, action: `<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-alert-retry-${detaching ? 'detachment' : 'attachment'}>Retry ${detaching ? 'detachment' : 'attachment'}</button>` });
       }
       if (alerts.length === 0) return '';
       const title = alerts.length === 1
@@ -15385,7 +15385,10 @@
       const retry = Number(vm.resizeProgress?.retryAttempt);
       const scheduled = vmResizeRetryScheduled(vm);
       const previousReason = scheduled ? vm.resizeFailure.reason : vmResizeRetryRunning(vm) ? vm.resizeProgress.lastFailureReason : '';
-      body.innerHTML = `<p><strong>Resizing</strong></p><p>Requested configuration:</p><ul class="vm-operation-detail-list"><li>Instance type: <strong>${target}</strong></li><li>vCPUs: ${escAttr(specs.cpu)}</li><li>Memory: ${escAttr(specs.mem)}</li></ul>${(vmResizeRetryRunning(vm) || scheduled) && retry > 0 ? `<p class="vm-config-operation__retry">Retry attempt: ${retry}</p>` : ''}${previousReason ? `<p class="vm-config-operation__retry">Previous attempt failed: ${escAttr(previousReason)}</p>` : ''}`;
+      const waitMessage = scheduled
+        ? 'Another resize attempt is scheduled. Select a new target to replace it.'
+        : 'This resize is in progress. You cannot submit a new resize until it finishes.';
+      body.innerHTML = `<p><strong>${scheduled ? 'Retry scheduled' : 'Resizing'}</strong></p><p>Requested configuration:</p><ul class="vm-operation-detail-list"><li>Instance type: <strong>${target}</strong></li><li>vCPUs: ${escAttr(specs.cpu)}</li><li>Memory: ${escAttr(specs.mem)}</li></ul><p class="vm-config-operation__retry">${waitMessage}</p>${(vmResizeRetryRunning(vm) || scheduled) && retry > 0 ? `<p class="vm-config-operation__retry">Retry attempt: ${retry}</p>` : ''}${previousReason ? `<p class="vm-config-operation__retry">Previous attempt failed: ${escAttr(previousReason)}</p>` : ''}`;
       instanceProgressPopoverTrigger = trigger;
       trigger.setAttribute('aria-expanded', 'true');
       positionDetailPopover(pop, trigger, 'instance-progress-popover-close');
@@ -15420,7 +15423,7 @@
       const action = vm.externalIpCancelPending ? '<p role="status">Cancellation requested. Waiting for confirmation.</p>' : vmExternalIpStatus(vm) === 'attaching' || (scheduled && !vm.externalIpAttached)
         ? '<button type="button" class="pf-v6-c-button pf-m-link pf-m-small" data-ip-cancel-attach>Cancel attachment</button>'
         : failed
-          ? '<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-retry-attach>Retry attachment</button>'
+          ? `<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-retry-${vm.externalIpOperation === 'detach' ? 'detach' : 'attach'}>Retry ${vm.externalIpOperation === 'detach' ? 'detachment' : 'attachment'}</button>`
           : '';
       body.innerHTML = `<p><strong>${failed ? 'Failed' : detaching ? 'Detaching' : 'Attaching'}</strong></p><p>${detaching ? 'Current external IP' : 'Requested external IP'}: <strong>${target}</strong></p>${(vmExternalIpRetryRunning(vm) || scheduled) && retry > 0 ? `<p class="vm-config-operation__retry">Retry attempt: ${retry}</p>` : ''}${previousReason ? `<p class="vm-config-operation__retry">Previous attempt failed: ${escAttr(previousReason)}</p>` : ''}${action ? `<div class="pf-v6-u-mt-md">${action}</div>` : ''}`;
       externalIpProgressPopoverTrigger = trigger;
@@ -16237,7 +16240,9 @@
       } else if (status === 'attached') {
         actions = `<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-toggle="external">Detach external IP</button>`;
       } else if (status === 'failed') {
-        actions = '<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-toggle="external">Attach external IP</button>';
+        actions = vm.externalIpOperation === 'detach'
+          ? ''
+          : '<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-toggle="external">Attach external IP</button>';
       } else {
         actions = `<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" data-ip-toggle="external">Attach external IP</button>`;
       }
@@ -18103,7 +18108,7 @@
           <h4 class="ethan-detail-col__subtitle">Instance type</h4>
           ${vmResizeStatusLineHtml(v)}
           ${v.restartRequired?.changes?.length ? vmConfigurationLabelHtml(v) : ''}
-          <button type="button" class="vm-edit-inline" data-edit-compute aria-label="Edit instance type"${editComputeTitleAttr}${editComputeDisabledAttr}${v.restartRequired?.changes?.length || !canResizeCompute ? ' hidden' : ''}>
+          <button type="button" class="vm-edit-inline" data-edit-compute aria-label="Edit instance type"${editComputeTitleAttr}${editComputeDisabledAttr}${v.restartRequired?.changes?.length ? ' hidden' : ''}>
             <i class="fa-solid fa-pen" aria-hidden="true"></i>
           </button>
         </div>`;
@@ -18466,6 +18471,12 @@
         const target = v.externalIpAttempted || v.externalIpPending;
         if (!target) return;
         beginAttachExternalIp(v, target, false);
+      });
+      root.querySelector('[data-alert-retry-detachment]')?.addEventListener('click', () => {
+        if (v.externalIpAttached && v.externalIp) toggleVmIpAttachment('external');
+      });
+      root.querySelector('[data-ip-retry-detach]')?.addEventListener('click', () => {
+        if (v.externalIpAttached && v.externalIp) toggleVmIpAttachment('external');
       });
       root.querySelectorAll('[data-overview-row-menu]').forEach(b => {
         b.addEventListener('click', e => {
@@ -27286,6 +27297,20 @@
       const createParam = params.get('create');
       const vmParam = params.get('vm');
       const viewParam = params.get('view');
+      if (params.get('externalIpDemo') === 'detach-failed') {
+        const demoVm = VMS.find(vm => vm.name === (vmParam || 'rhel-retry-cedar-29'));
+        if (demoVm) {
+          const address = demoVm.externalIp || demoVm.externalIpAttempted || '198.51.100.29';
+          demoVm.externalIp = address;
+          demoVm.externalIpAttached = true;
+          demoVm.externalIpStatus = 'failed';
+          demoVm.externalIpOperation = 'detach';
+          demoVm.externalIpAttempted = address;
+          demoVm.externalIpError = `Couldn’t detach external IP ${address} from this VM.`;
+          demoVm.externalIpRetryPlanned = false;
+          openVmDetail(demoVm.name, 'overview');
+        }
+      }
       if (params.has('catalogBadgePreview')) setView('templates');
       if (params.has('powerDemo') && params.get('version') === '0.6') {
         const vm = VMS.find(vm => vm.name === 'vm-power-demo');
