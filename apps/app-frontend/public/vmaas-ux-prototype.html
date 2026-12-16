@@ -9785,6 +9785,8 @@
       const m = state.editComputeModal;
       const body = document.getElementById('compute-modal-body');
       if (!m || !body) return;
+      const modalVm = VMS.find(vm => vm.name === state.selectedVmName);
+      const retryScheduled = vmResizeRetryScheduled(modalVm);
       const selectedParts = computeResourceParts(m.selectedId);
       const toggleDesc = instanceTypeOptionDescription(m.selectedId);
       const requireGpu = !!m.requireGpu;
@@ -9805,6 +9807,7 @@
           ${submitErrorAlert}
           ${resizeAlert}
           ${m.pendingResize ? `<p class="muted">Using now: <strong>${richSelectEsc(m.activeId)}</strong><br>Scheduled after restart: <strong>${richSelectEsc(m.initialId)}</strong></p>` : ''}
+          ${retryScheduled ? '<p class="muted">A retry is scheduled. Select a different instance type to replace it.</p>' : ''}
           ${requireGpu ? `<p class="muted pf-v6-u-mb-md">GPU configuration: ${richSelectEsc(vmResizeGpuSummary(m.initialId))}.</p>` : ''}
           <div class="form-field">
           <label id="f-edit-compute-resource-label">Instance type <span class="req">*</span></label>
