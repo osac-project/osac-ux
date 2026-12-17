@@ -9152,11 +9152,21 @@
       if (!failed && !applying && !pending) return '';
       const retrying = vmResizeRetryRunning(vm) || vmExternalIpRetryRunning(vm);
       const retryPending = vmResizeRetryScheduled(vm) || vmExternalIpRetryScheduled(vm);
-      const label = failed ? `${failedCount} ${failedCount === 1 ? 'change' : 'changes'} failed`
-        : retrying ? 'Retrying changes'
-        : applying ? 'Changes in progress'
-        : retryPending ? 'Retry pending'
-        : 'Restart required';
+      const resizeActive = !!vm.resizeProgress || !!vm.resizeFailure || !!vm.restartRequired?.changes?.length;
+      const ipActive = ['attaching', 'detaching', 'failed'].includes(ipStatus);
+      const operationCount = Number(resizeActive) + Number(ipActive);
+      const detaching = ipStatus === 'detaching' || vm.externalIpOperation === 'detach';
+      const label = operationCount > 1
+        ? failed ? `${failedCount} of ${operationCount} changes failed` : `${operationCount} configuration changes`
+        : resizeActive
+          ? failed ? 'Resize failed'
+            : retrying ? 'Retrying resize'
+            : applying ? 'Resizing'
+            : retryPending ? 'Resize retry scheduled' : 'Resize pending restart'
+          : failed ? `External IP ${detaching ? 'detachment' : 'attachment'} failed`
+            : retrying ? `Retrying ${detaching ? 'detachment' : 'attachment'}`
+            : retryPending ? `External IP ${detaching ? 'detachment' : 'attachment'} retry scheduled`
+            : `${detaching ? 'Detaching' : 'Attaching'} external IP`;
       const details = [];
       const resizeTarget = resolveVmComputeId(vm) || 'the requested instance type';
       if (vmResizeRetryScheduled(vm)) details.push(`Resize to ${resizeTarget} is pending`);
