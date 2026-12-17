@@ -9157,7 +9157,8 @@
       const operationCount = Number(resizeActive) + Number(ipActive);
       const detaching = ipStatus === 'detaching' || vm.externalIpOperation === 'detach';
       const label = operationCount > 1
-        ? failed ? `${failedCount} of ${operationCount} changes failed` : `${operationCount} configuration changes`
+        ? failed ? `${failedCount} of ${operationCount} operations failed`
+          : applying ? `${operationCount} operations in progress` : `${operationCount} operations pending`
         : resizeActive
           ? failed ? 'Resize failed'
             : retrying ? 'Retrying resize'
@@ -9263,7 +9264,7 @@
         const needsAttention = (!!vm.resizeFailure && !vm.resizeProgress && !vmResizeRetryScheduled(vm)) ||
           (vmExternalIpStatus(vm) === 'failed' && !vmExternalIpRetryScheduled(vm));
         const popoverTitle = pop.querySelector('#vm-configuration-popover-title h1');
-        if (popoverTitle) popoverTitle.textContent = vm.restartRequired?.changes?.length && items.length === 1 ? 'Resize pending restart' : 'Configuration changes';
+        if (popoverTitle) popoverTitle.textContent = vm.restartRequired?.changes?.length && items.length === 1 ? 'Resize pending restart' : 'Operations';
         const detailsHtml = items.length === 1
           ? `<p>${items[0]}</p>`
           : `<ul class="pf-v6-c-list">${items.map(item => `<li>${item}</li>`).join('')}</ul>`;
@@ -9541,7 +9542,7 @@
       if (alerts.length === 0) return '';
       const title = alerts.length === 1
         ? alerts[0].title
-        : 'Configuration changes failed';
+        : 'Operations failed';
       const description = alerts.length === 1
         ? alerts[0].description
         : `<ul class="pf-v6-c-list">${alerts.map(alert => `<li><strong>${alert.title}:</strong> ${alert.description}</li>`).join('')}</ul>`;
@@ -27348,7 +27349,7 @@
       <button type="button" class="pf-v6-c-button pf-m-plain pf-v6-c-popover__close" id="vm-configuration-popover-close" aria-label="Close">
         <span class="pf-v6-c-button__icon"><i class="fas fa-times" aria-hidden="true"></i></span>
       </button>
-      <header class="pf-v6-c-popover__header"><div class="pf-v6-c-popover__title" id="vm-configuration-popover-title"><h1 class="pf-v6-c-title pf-m-md">Configuration changes</h1></div></header>
+      <header class="pf-v6-c-popover__header"><div class="pf-v6-c-popover__title" id="vm-configuration-popover-title"><h1 class="pf-v6-c-title pf-m-md">Operations</h1></div></header>
       <div class="pf-v6-c-popover__body" id="vm-configuration-popover-body"></div>
     </div>
   </div>
